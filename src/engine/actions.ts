@@ -4,7 +4,7 @@
  * produce human-readable "exact change / verification / rollback" text.
  */
 import type { RegValue, SystemExecutor } from './executor';
-import type { RegistryAction, TweakAction } from './types';
+import type { NvidiaDrsAction, RegistryAction, TweakAction } from './types';
 
 export interface ReadResult {
   supported: boolean;
@@ -52,6 +52,8 @@ export function targetText(a: TweakAction): string {
       return a.expected;
     case 'appx':
       return 'Not installed';
+    case 'nvidiaDrs':
+      return a.valueLabel;
   }
 }
 
@@ -74,6 +76,8 @@ export function describeAction(a: TweakAction): string {
       return `PowerShell: ${a.label}`;
     case 'appx':
       return `Remove AppX package ${a.package} for the current user`;
+    case 'nvidiaDrs':
+      return `NVIDIA ${nvScope(a)} profile: ${a.setting} = ${a.valueLabel}`;
   }
 }
 
@@ -93,6 +97,8 @@ export function verificationText(a: TweakAction): string {
       return `Detection script output equals "${a.expected}"`;
     case 'appx':
       return `Get-AppxPackage ${a.package} returns nothing`;
+    case 'nvidiaDrs':
+      return `Read ${a.setting} back from the NVIDIA ${nvScope(a)} profile through NVAPI (expect ${a.valueLabel})`;
   }
 }
 
@@ -116,7 +122,13 @@ export function rollbackText(a: TweakAction): string {
       return `Run the revert script with the recorded previous state.`;
     case 'appx':
       return `Not automatically reversible — reinstall "${a.reinstallHint}" from the Microsoft Store.`;
+    case 'nvidiaDrs':
+      return `Restore the previous value of ${a.setting} in the NVIDIA ${nvScope(a)} profile; if it was not set before, the user value is removed so the driver default applies again.`;
   }
+}
+
+function nvScope(a: NvidiaDrsAction): string {
+  return a.app ? `"${a.app}"` : 'global';
 }
 
 export function isReversible(a: TweakAction): boolean {
@@ -160,6 +172,12 @@ export async function readAction(exec: SystemExecutor, a: TweakAction): Promise<
       const installed = await exec.appxInstalled(a.package);
       return { supported: true, value: installed, display: installed ? 'Installed' : 'Not installed' };
     }
+    case 'nvidiaDrs': {
+      const v = exec.nvDrsGet ? await exec.nvDrsGet(a.app, a.settingId) : null;
+      if (!v) return { supported: false, value: null, display: 'NVIDIA driver settings are not available on this system' };
+      const effective = v.effective ?? v.userValue ?? a.defaultValue ?? null;
+      return { supported: true, value: { user: v.userValue, effective }, display: v.userValue !== null ? String(v.userValue) : 'Driver default' };
+    }
   }
 }
 
@@ -185,6 +203,8 @@ export function actionMatches(a: TweakAction, r: ReadResult): boolean {
       return r.value === a.expected;
     case 'appx':
       return r.value === false;
+    case 'nvidiaDrs':
+      return (r.value as { effective: number | null }).effective === a.value;
   }
 }
 
@@ -219,6 +239,10 @@ export async function applyAction(exec: SystemExecutor, a: TweakAction, previous
     }
     case 'appx':
       if (previous.value === true) await exec.appxRemove(a.package);
+      return;
+    case 'nvidiaDrs':
+      if (!exec.nvDrsSet) throw new Error('NVIDIA driver settings are not available');
+      await exec.nvDrsSet(a.app, a.settingId, a.value);
       return;
   }
 }
@@ -261,6 +285,13 @@ export async function restoreAction(exec: SystemExecutor, a: TweakAction, previo
     case 'appx':
       if (previous === true) throw new Error(`"${a.package}" cannot be restored automatically — reinstall "${a.reinstallHint}" from the Microsoft Store.`);
       return;
+    case 'nvidiaDrs': {
+      const user = previous && typeof previous === 'object' ? (previous as { user: number | null }).user : (previous as number | null);
+      if (!exec.nvDrsSet || !exec.nvDrsDelete) throw new Error('NVIDIA driver settings are not available');
+      if (typeof user === 'number') await exec.nvDrsSet(a.app, a.settingId, user);
+      else await exec.nvDrsDelete(a.app, a.settingId);
+      return;
+    }
   }
 }
 
@@ -287,6 +318,10 @@ export async function restoreDefault(exec: SystemExecutor, a: TweakAction): Prom
     case 'scheduledTask':
       await exec.taskSet(a.task, !a.enabled);
       return true;
+    case 'nvidiaDrs':
+      if (!exec.nvDrsDelete) return false;
+      await exec.nvDrsDelete(a.app, a.settingId);
+      return true;
     case 'powershell':
     case 'appx':
       return false;
@@ -302,6 +337,7 @@ export function implementationTypes(actions: TweakAction[]): string[] {
     scheduledTask: 'Scheduled Task',
     powershell: 'PowerShell',
     appx: 'AppX',
+    nvidiaDrs: 'NVIDIA Driver',
   };
   return [...new Set(actions.map((a) => map[a.kind]))];
 }

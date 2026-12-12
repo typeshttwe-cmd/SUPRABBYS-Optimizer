@@ -66,6 +66,10 @@ pub enum TweakTag {
     #[serde(rename = "Laptop caution")]
     LaptopCaution,
     Irreversible,
+    /// Touches a security feature some anti-cheat platforms check (HVCI, VBS,
+    /// hypervisor, CPU mitigations, TPM, Secure Boot). Never in built-in profiles.
+    #[serde(rename = "Anti-cheat caution")]
+    AntiCheatCaution,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -275,6 +279,23 @@ pub struct AppxAction {
     pub reinstall_hint: String,
 }
 
+/// An NVIDIA driver (DRS) setting, written through NVAPI to the global
+/// profile or to the per-application profile of `app` (an .exe name).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NvidiaDrsAction {
+    pub setting_id: u32,
+    /// NVIDIA Control Panel name of the setting.
+    pub setting: String,
+    pub value: u32,
+    pub value_label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// Documented driver default (NvApiDriverSettings.h).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_value: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub enum TweakAction {
@@ -292,6 +313,8 @@ pub enum TweakAction {
     PowerShell(PowerShellAction),
     #[serde(rename = "appx")]
     Appx(AppxAction),
+    #[serde(rename = "nvidiaDrs")]
+    NvidiaDrs(NvidiaDrsAction),
 }
 
 impl TweakAction {
@@ -304,6 +327,7 @@ impl TweakAction {
             TweakAction::ScheduledTask(_) => "scheduledTask",
             TweakAction::PowerShell(_) => "powershell",
             TweakAction::Appx(_) => "appx",
+            TweakAction::NvidiaDrs(_) => "nvidiaDrs",
         }
     }
 }

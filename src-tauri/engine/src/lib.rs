@@ -17,6 +17,7 @@ pub mod engine;
 pub mod executor;
 pub mod executors;
 pub mod history;
+pub mod nvsettings;
 pub mod serde_util;
 pub mod types;
 

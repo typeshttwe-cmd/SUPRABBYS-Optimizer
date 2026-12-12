@@ -17,6 +17,10 @@ pub struct MockState {
     pub appx: HashSet<String>,
     /// detect script → result
     pub ps: HashMap<String, PsResult>,
+    /// NVIDIA DRS: None = no NVIDIA driver. key `app|id` → user value.
+    pub nv: Option<HashMap<String, u32>>,
+    /// Driver predefined values (key `app|id`), used when no user value is set.
+    pub nv_predefined: HashMap<String, u32>,
 }
 
 type PsHandler = Box<dyn Fn(&str, &[(&str, &str)]) -> PsResult + Send + Sync>;
@@ -34,6 +38,9 @@ pub struct MockExecutor {
 
 fn reg_key(path: &str, name: &str) -> String {
     format!("{}::{}", path.to_lowercase(), name.to_lowercase())
+}
+fn nv_key(app: Option<&str>, id: u32) -> String {
+    format!("{}|{id:08x}", app.unwrap_or("").to_lowercase())
 }
 fn pwr_key(sub: &str, set: &str) -> String {
     format!("{}/{}", sub.to_lowercase(), set.to_lowercase())
@@ -79,6 +86,13 @@ impl MockExecutor {
     }
     pub fn set_task(&self, task: &str, enabled: bool) {
         self.st().tasks.insert(task.to_lowercase(), enabled);
+    }
+    /// Pretend an NVIDIA driver is installed (DRS settings become available).
+    pub fn enable_nvidia(&self) {
+        self.st().nv.get_or_insert_with(HashMap::new);
+    }
+    pub fn nv_user(&self, app: Option<&str>, id: u32) -> Option<u32> {
+        self.st().nv.as_ref().and_then(|m| m.get(&nv_key(app, id)).copied())
     }
     pub fn add_appx(&self, pkg: &str) {
         self.st().appx.insert(pkg.to_lowercase());
@@ -236,5 +250,35 @@ impl Executor for MockExecutor {
         self.record(format!("appxRemove {pkg}"))?;
         self.st().appx.remove(&pkg.to_lowercase());
         Ok(())
+    }
+
+    fn nv_drs_get(&self, app: Option<&str>, id: u32) -> ExecResult<Option<NvDrsValue>> {
+        self.record(format!("nvGet {} {id:08x}", app.unwrap_or("global")))?;
+        let st = self.st();
+        let Some(nv) = &st.nv else { return Ok(None) };
+        let user = nv.get(&nv_key(app, id)).copied();
+        let inherited = || app.and_then(|_| nv.get(&nv_key(None, id)).copied().or_else(|| st.nv_predefined.get(&nv_key(None, id)).copied()));
+        let effective = user.or_else(|| st.nv_predefined.get(&nv_key(app, id)).copied()).or_else(inherited);
+        Ok(Some(NvDrsValue { user_value: user, effective }))
+    }
+    fn nv_drs_set(&self, app: Option<&str>, id: u32, value: u32) -> ExecResult<()> {
+        self.record(format!("nvSet {} {id:08x}={value}", app.unwrap_or("global")))?;
+        match &mut self.st().nv {
+            Some(nv) => {
+                nv.insert(nv_key(app, id), value);
+                Ok(())
+            }
+            None => Err(ExecError::new("NVIDIA driver settings are not available")),
+        }
+    }
+    fn nv_drs_delete(&self, app: Option<&str>, id: u32) -> ExecResult<()> {
+        self.record(format!("nvDelete {} {id:08x}", app.unwrap_or("global")))?;
+        match &mut self.st().nv {
+            Some(nv) => {
+                nv.remove(&nv_key(app, id));
+                Ok(())
+            }
+            None => Err(ExecError::new("NVIDIA driver settings are not available")),
+        }
     }
 }

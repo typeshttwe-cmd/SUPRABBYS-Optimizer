@@ -32,6 +32,7 @@ fn resource_key(a: &TweakAction) -> Option<String> {
         TweakAction::PowerCfg(p) => format!("pwr:{}/{}", p.subgroup.to_lowercase(), p.setting.to_lowercase()),
         TweakAction::ScheduledTask(t) => format!("task:{}", t.task.to_lowercase()),
         TweakAction::Appx(x) => format!("appx:{}", x.package.to_lowercase()),
+        TweakAction::NvidiaDrs(n) => format!("nvdrs:{}/{:08x}", n.app.as_deref().unwrap_or("global").to_lowercase(), n.setting_id),
         TweakAction::PowerShell(_) => return None, // opaque script: rely on declared conflicts
     })
 }

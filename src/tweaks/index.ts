@@ -7,6 +7,7 @@ import gaming from './gaming';
 import gpu from './gpu';
 import latency from './latency';
 import network from './network';
+import nvidia from './nvidia';
 import power from './power';
 import ram from './ram';
 import services from './services';
@@ -17,6 +18,7 @@ import windows from './windows';
 export const TWEAKS: TweakDefinition[] = [
   ...cpu,
   ...gpu,
+  ...nvidia,
   ...ram,
   ...gaming,
   ...latency,

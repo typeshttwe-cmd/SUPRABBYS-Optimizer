@@ -647,6 +647,17 @@ impl Executor for WindowsExecutor {
         }
         Ok(())
     }
+
+    // ─── NVIDIA driver settings (NVAPI DRS) ───
+    fn nv_drs_get(&self, app: Option<&str>, setting_id: u32) -> ExecResult<Option<NvDrsValue>> {
+        super::nvapi::get(app, setting_id)
+    }
+    fn nv_drs_set(&self, app: Option<&str>, setting_id: u32, value: u32) -> ExecResult<()> {
+        super::nvapi::set(app, setting_id, value)
+    }
+    fn nv_drs_delete(&self, app: Option<&str>, setting_id: u32) -> ExecResult<()> {
+        super::nvapi::delete(app, setting_id)
+    }
 }
 
 #[cfg(test)]

@@ -34,6 +34,8 @@ struct Overlay {
     tasks: HashMap<String, bool>,
     appx_removed: HashSet<String>,
     ps_state: HashMap<String, String>,
+    /// key `app|id` → simulated user value (None = deleted)
+    nv: HashMap<String, Option<u32>>,
 }
 
 pub struct SimulationExecutor {
@@ -71,7 +73,7 @@ impl SimulationExecutor {
 
     pub fn change_count(&self) -> usize {
         let o = self.ov();
-        o.reg.len() + o.svc.len() + o.bcd.len() + o.power.len() + o.tasks.len() + o.appx_removed.len() + o.ps_state.len()
+        o.reg.len() + o.svc.len() + o.bcd.len() + o.power.len() + o.tasks.len() + o.appx_removed.len() + o.ps_state.len() + o.nv.len()
     }
 }
 
@@ -266,4 +268,31 @@ impl Executor for SimulationExecutor {
         self.ov().appx_removed.insert(pkg.to_lowercase());
         Ok(())
     }
+
+    fn nv_drs_get(&self, app: Option<&str>, id: u32) -> ExecResult<Option<NvDrsValue>> {
+        let Some(real) = self.base.nv_drs_get(app, id)? else { return Ok(None) };
+        let key = nv_key(app, id);
+        let o = self.ov();
+        Ok(Some(match o.nv.get(&key) {
+            Some(Some(v)) => NvDrsValue { user_value: Some(*v), effective: Some(*v) },
+            // Simulated delete: the driver default applies (unknown here unless the real value was predefined).
+            Some(None) => NvDrsValue { user_value: None, effective: if real.user_value.is_none() { real.effective } else { None } },
+            None => real,
+        }))
+    }
+    fn nv_drs_set(&self, app: Option<&str>, id: u32, value: u32) -> ExecResult<()> {
+        if self.base.nv_drs_get(app, id)?.is_none() {
+            return Err(ExecError::new("NVIDIA driver settings are not available"));
+        }
+        self.ov().nv.insert(nv_key(app, id), Some(value));
+        Ok(())
+    }
+    fn nv_drs_delete(&self, app: Option<&str>, id: u32) -> ExecResult<()> {
+        self.ov().nv.insert(nv_key(app, id), None);
+        Ok(())
+    }
+}
+
+fn nv_key(app: Option<&str>, id: u32) -> String {
+    format!("{}|{id:08x}", app.unwrap_or("").to_lowercase())
 }

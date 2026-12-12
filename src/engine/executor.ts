@@ -70,6 +70,18 @@ export interface SystemExecutor {
 
   appxInstalled(pkg: string): Promise<boolean>;
   appxRemove(pkg: string): Promise<void>;
+
+  /** NVIDIA driver settings (Rust/NVAPI build only). `null` = unavailable. */
+  nvDrsGet?(app: string | undefined, settingId: number): Promise<NvDrsValue | null>;
+  nvDrsSet?(app: string | undefined, settingId: number, value: number): Promise<void>;
+  nvDrsDelete?(app: string | undefined, settingId: number): Promise<void>;
+}
+
+export interface NvDrsValue {
+  /** Value explicitly set in this profile (null = not set). */
+  userValue: number | null;
+  /** Value the driver uses, when known. */
+  effective: number | null;
 }
 
 export class ExecutorError extends Error {

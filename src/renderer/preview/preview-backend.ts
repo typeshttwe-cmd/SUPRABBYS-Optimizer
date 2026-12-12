@@ -45,6 +45,7 @@ function seedExecutor(): MockExecutor {
           revertMap.set(a.revert, a.detect);
           break;
         case 'bcd':
+        case 'nvidiaDrs':
           break;
       }
     }

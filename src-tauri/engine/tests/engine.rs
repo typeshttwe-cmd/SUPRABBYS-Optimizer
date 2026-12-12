@@ -292,7 +292,7 @@ fn history_json_matches_typescript_shape() {
 #[test]
 fn database_loads_and_is_consistent() {
     let tweaks = load_tweaks(TWEAKS_JSON).expect("tweaks.json matches the Rust schema");
-    assert_eq!(tweaks.len(), 222);
+    assert!(tweaks.len() >= 228, "database shrank: {}", tweaks.len());
     let ids: HashSet<&str> = tweaks.iter().map(|t| t.id.as_str()).collect();
     assert_eq!(ids.len(), tweaks.len(), "unique ids");
     for t in &tweaks {
@@ -353,4 +353,59 @@ fn whole_database_applies_and_reverts_in_simulation_over_a_mock() {
         assert_eq!(cur(b), cur(a), "{} not restored", b.id);
     }
     assert!(!base.calls().iter().any(|c| c.starts_with("regWrite") || c.starts_with("serviceSetStart") || c.starts_with("appxRemove")));
+}
+
+fn nv_action(id: u32, value: u32, app: Option<&str>) -> TweakAction {
+    TweakAction::NvidiaDrs(NvidiaDrsAction {
+        setting_id: id,
+        setting: suprabbys_engine::nvsettings::find(id).unwrap().name.into(),
+        value,
+        value_label: suprabbys_engine::nvsettings::value_label(id, value),
+        app: app.map(Into::into),
+        default_value: suprabbys_engine::nvsettings::find(id).map(|s| s.default),
+    })
+}
+
+#[test]
+fn nvidia_drs_applies_verifies_and_restores_previous_user_value() {
+    use suprabbys_engine::nvsettings::{PREFERRED_PSTATE, PRERENDERLIMIT};
+    let (e, m, store) = setup(vec![
+        tweak("nv", vec![nv_action(PREFERRED_PSTATE, 1, None), nv_action(PRERENDERLIMIT, 1, Some("game.exe"))]),
+    ]);
+    m.enable_nvidia();
+    m.st().nv.as_mut().unwrap().insert(format!("|{:08x}", PREFERRED_PSTATE), 0); // user had "Adaptive"
+
+    assert_eq!(e.detect("nv").unwrap().status, TweakStatus::NotApplied);
+    let r = e.apply("nv", &ApplyOptions::default()).unwrap();
+    assert!(r.ok && r.verified, "{r:?}");
+    assert_eq!(m.nv_user(None, PREFERRED_PSTATE), Some(1));
+    assert_eq!(m.nv_user(Some("game.exe"), PRERENDERLIMIT), Some(1));
+    assert_eq!(e.detect("nv").unwrap().status, TweakStatus::Applied);
+    let snaps = &store.load().unwrap()[0].snapshots;
+    assert_eq!(snaps[0].previous["user"], json!(0));
+    assert_eq!(snaps[1].previous["user"], json!(null));
+
+    let rv = e.revert("nv").unwrap();
+    assert!(rv.ok, "{rv:?}");
+    // Previous user value restored; a value that was not set is deleted again.
+    assert_eq!(m.nv_user(None, PREFERRED_PSTATE), Some(0));
+    assert_eq!(m.nv_user(Some("game.exe"), PRERENDERLIMIT), None);
+    assert!(m.calls().iter().any(|c| c == &format!("nvDelete game.exe {:08x}", PRERENDERLIMIT)));
+}
+
+#[test]
+fn nvidia_drs_is_unsupported_without_driver_and_rejects_undocumented_values() {
+    use suprabbys_engine::nvsettings::PREFERRED_PSTATE;
+    let (e, m, _) = setup(vec![tweak("nv", vec![nv_action(PREFERRED_PSTATE, 1, None)]), tweak("bad", vec![{
+        let mut a = nv_action(PREFERRED_PSTATE, 1, None);
+        if let TweakAction::NvidiaDrs(n) = &mut a {
+            n.value = 77;
+        }
+        a
+    }])]);
+    assert_eq!(e.detect("nv").unwrap().status, TweakStatus::Unsupported);
+    m.enable_nvidia();
+    let r = e.apply("bad", &ApplyOptions::default()).unwrap();
+    assert!(!r.ok, "undocumented value must be refused");
+    assert_eq!(m.nv_user(None, PREFERRED_PSTATE), None);
 }

@@ -148,6 +148,29 @@ pub trait Executor: Send + Sync {
 
     fn appx_installed(&self, pkg: &str) -> ExecResult<bool>;
     fn appx_remove(&self, pkg: &str) -> ExecResult<()>;
+
+    /// NVIDIA driver setting in the global profile (`app` = None) or an
+    /// application profile. `Ok(None)` = NVIDIA driver settings unavailable.
+    fn nv_drs_get(&self, _app: Option<&str>, _setting_id: u32) -> ExecResult<Option<NvDrsValue>> {
+        Ok(None)
+    }
+    fn nv_drs_set(&self, _app: Option<&str>, _setting_id: u32, _value: u32) -> ExecResult<()> {
+        Err(ExecError::new("NVIDIA driver settings are not available"))
+    }
+    /// Remove the user value so the driver's predefined value applies again.
+    fn nv_drs_delete(&self, _app: Option<&str>, _setting_id: u32) -> ExecResult<()> {
+        Err(ExecError::new("NVIDIA driver settings are not available"))
+    }
+}
+
+/// State of one NVIDIA driver setting in a profile.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NvDrsValue {
+    /// Value explicitly set by the user in this profile (`None` = not set).
+    pub user_value: Option<u32>,
+    /// Value the driver uses (user, predefined, or inherited from global), when known.
+    pub effective: Option<u32>,
 }
 
 /// Escape a value for a single-quoted PowerShell string literal.

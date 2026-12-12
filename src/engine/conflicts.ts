@@ -24,6 +24,8 @@ function resourceKey(a: TweakAction): string | null {
       return `task:${a.task.toLowerCase()}`;
     case 'appx':
       return `appx:${a.package.toLowerCase()}`;
+    case 'nvidiaDrs':
+      return `nvdrs:${(a.app ?? 'global').toLowerCase()}/${a.settingId.toString(16).padStart(8, '0')}`;
     case 'powershell':
       return null; // opaque script; rely on declared conflicts
   }

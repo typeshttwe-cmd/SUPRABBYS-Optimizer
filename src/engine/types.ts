@@ -41,7 +41,9 @@ export type TweakTag =
   | 'Requires restart'
   | 'Potentially conflicting'
   | 'Laptop caution'
-  | 'Irreversible';
+  | 'Irreversible'
+  /** Touches a security feature anti-cheat platforms may check (HVCI, VBS, hypervisor, CPU mitigations). */
+  | 'Anti-cheat caution';
 
 export type Vendor = 'nvidia' | 'amd' | 'intel';
 
@@ -176,6 +178,21 @@ export interface AppxAction {
   reinstallHint: string;
 }
 
+/** NVIDIA driver (DRS) setting written through NVAPI — global profile, or the profile of `app`. Rust build only. */
+export interface NvidiaDrsAction {
+  kind: 'nvidiaDrs';
+  /** Setting id from NvApiDriverSettings.h. */
+  settingId: number;
+  /** NVIDIA Control Panel name. */
+  setting: string;
+  value: number;
+  valueLabel: string;
+  /** Executable name for a per-application profile; omitted = global profile. */
+  app?: string;
+  /** Documented driver default. */
+  defaultValue?: number;
+}
+
 export type TweakAction =
   | RegistryAction
   | ServiceAction
@@ -183,7 +200,8 @@ export type TweakAction =
   | PowerCfgAction
   | ScheduledTaskAction
   | PowerShellAction
-  | AppxAction;
+  | AppxAction
+  | NvidiaDrsAction;
 
 // ───────────────────────────── Runtime state ─────────────────────────────
 

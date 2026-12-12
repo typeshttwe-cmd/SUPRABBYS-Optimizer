@@ -358,6 +358,7 @@
   "restart": "Required",
   "compatibility": {},
   "tags": [
+   "Anti-cheat caution",
    "Advanced",
    "Gaming",
    "Requires restart"
@@ -372,7 +373,7 @@
     "defaultValue": null
    }
   ],
-  "warning": "Reduces kernel security. Some anti-cheat software requires Memory Integrity enabled.",
+  "warning": "Reduces kernel security. Some anti-cheat software requires Memory Integrity enabled. Anti-cheat: FACEIT AC and Riot Vanguard can require Memory Integrity (HVCI), VBS or the hypervisor on Windows 11 and may refuse to start without them — re-enable before playing those games. SUPRABBYS never changes TPM or Secure Boot.",
   "references": [
    "https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity"
   ]
@@ -389,6 +390,7 @@
   "restart": "Required",
   "compatibility": {},
   "tags": [
+   "Anti-cheat caution",
    "Advanced",
    "Experimental",
    "Requires restart"
@@ -411,7 +413,7 @@
     "defaultValue": null
    }
   ],
-  "warning": "Significantly weakens security. Only for offline / dedicated gaming machines.",
+  "warning": "Significantly weakens security. Only for offline / dedicated gaming machines. Anti-cheat: FACEIT AC and Riot Vanguard can require Memory Integrity (HVCI), VBS or the hypervisor on Windows 11 and may refuse to start without them — re-enable before playing those games. SUPRABBYS never changes TPM or Secure Boot.",
   "references": [
    "https://support.microsoft.com/en-us/topic/kb4073119"
   ]
@@ -738,6 +740,215 @@
     "expected": "0",
     "unsupportedWhen": "unsupported"
    }
+  ]
+ },
+ {
+  "id": "gpu.nv-power-prefer-max",
+  "name": "NVIDIA: Power management mode — Prefer maximum performance",
+  "description": "Keeps the GPU at high clocks while a 3D application runs instead of lowering them between loads.",
+  "technical": "Sets PREFERRED_PSTATE (0x1057EB71) to PREFER_MAX in the global driver profile — the same value as \"Power management mode: Prefer maximum performance\" in the NVIDIA Control Panel. The driver then avoids dropping to lower performance states while a 3D application is active, which removes clock ramp-up when a scene suddenly becomes heavier. The desktop still idles normally. Costs power and heat while gaming, mostly in light or menu scenes. The documented, supported alternative to forcing P0 through the registry.",
+  "category": "gpu",
+  "subcategory": "NVIDIA Driver",
+  "impact": "Low",
+  "risk": "Low",
+  "restart": "None",
+  "compatibility": {
+   "gpuVendor": [
+    "nvidia"
+   ],
+   "note": "NVIDIA driver settings (NVAPI). Rust build; administrator rights required to change."
+  },
+  "tags": [
+   "Gaming",
+   "Hardware-specific",
+   "Laptop caution"
+  ],
+  "actions": [
+   {
+    "kind": "nvidiaDrs",
+    "settingId": 274197361,
+    "setting": "Power management mode",
+    "value": 1,
+    "valueLabel": "Prefer maximum performance",
+    "defaultValue": 5
+   }
+  ],
+  "references": [
+   "https://github.com/NVIDIA/nvapi/blob/main/NvApiDriverSettings.h"
+  ]
+ },
+ {
+  "id": "gpu.nv-low-latency-on",
+  "name": "NVIDIA: Low Latency Mode — On",
+  "description": "Limits the CPU to queuing one frame ahead of the GPU, which shortens the render queue when the GPU is the bottleneck.",
+  "technical": "Sets PRERENDERLIMIT (0x007BA09E, \"Maximum pre-rendered frames\") to 1 in the global profile, which is what the Control Panel calls Low Latency Mode \"On\". With a full GPU (GPU-bound), fewer queued frames means each frame waits less before it is rendered. In CPU-bound games it can lower the frame rate slightly, and games with NVIDIA Reflex override it. The \"Ultra\" mode relies on a setting NVIDIA does not document and is intentionally not offered. Applies to DirectX 9/11 and OpenGL; DirectX 12 and Vulkan games manage their own queue.",
+  "category": "gpu",
+  "subcategory": "NVIDIA Driver",
+  "impact": "Low",
+  "risk": "Low",
+  "restart": "None",
+  "compatibility": {
+   "gpuVendor": [
+    "nvidia"
+   ],
+   "note": "NVIDIA driver settings (NVAPI). Rust build; administrator rights required to change."
+  },
+  "tags": [
+   "Gaming",
+   "Latency",
+   "Hardware-specific"
+  ],
+  "actions": [
+   {
+    "kind": "nvidiaDrs",
+    "settingId": 8102046,
+    "setting": "Low Latency Mode (maximum pre-rendered frames)",
+    "value": 1,
+    "valueLabel": "On (1 queued frame)",
+    "defaultValue": 0
+   }
+  ],
+  "references": [
+   "https://github.com/NVIDIA/nvapi/blob/main/NvApiDriverSettings.h"
+  ]
+ },
+ {
+  "id": "gpu.nv-shader-cache-on",
+  "name": "NVIDIA: Shader Cache — On",
+  "description": "Makes sure compiled shaders are stored on disk so they are not recompiled every time a game starts.",
+  "technical": "Sets PS_SHADERDISKCACHE (0x00198FFF) to ON in the global profile. On is the driver default; this tweak exists to repair systems where the cache was turned off (a common bad \"optimization\" guide step), which causes shader-compilation stutter and longer load times.",
+  "category": "gpu",
+  "subcategory": "NVIDIA Driver",
+  "impact": "Low",
+  "risk": "Low",
+  "restart": "None",
+  "compatibility": {
+   "gpuVendor": [
+    "nvidia"
+   ],
+   "note": "NVIDIA driver settings (NVAPI). Rust build; administrator rights required to change."
+  },
+  "tags": [
+   "Recommended",
+   "Gaming",
+   "Hardware-specific"
+  ],
+  "actions": [
+   {
+    "kind": "nvidiaDrs",
+    "settingId": 1675263,
+    "setting": "Shader Cache",
+    "value": 1,
+    "valueLabel": "On",
+    "defaultValue": 1
+   }
+  ],
+  "references": [
+   "https://github.com/NVIDIA/nvapi/blob/main/NvApiDriverSettings.h"
+  ]
+ },
+ {
+  "id": "gpu.nv-texture-filtering-performance",
+  "name": "NVIDIA: Texture filtering quality — Performance",
+  "description": "Lets the driver use cheaper texture filtering optimizations.",
+  "technical": "Sets QUALITY_ENHANCEMENTS (0x00CE2691, \"Texture filtering - Quality\") to PERFORMANCE in the global profile. The driver applies more aggressive anisotropic/trilinear filtering optimizations. On current GPUs the frame-rate difference is usually small and textures can shimmer slightly at oblique angles. \"High performance\" is not used because its visual cost is larger.",
+  "category": "gpu",
+  "subcategory": "NVIDIA Driver",
+  "impact": "Low",
+  "risk": "Low",
+  "restart": "None",
+  "compatibility": {
+   "gpuVendor": [
+    "nvidia"
+   ],
+   "note": "NVIDIA driver settings (NVAPI). Rust build; administrator rights required to change."
+  },
+  "tags": [
+   "Gaming",
+   "Hardware-specific"
+  ],
+  "actions": [
+   {
+    "kind": "nvidiaDrs",
+    "settingId": 13510289,
+    "setting": "Texture filtering - Quality",
+    "value": 10,
+    "valueLabel": "Performance",
+    "defaultValue": 0
+   }
+  ],
+  "references": [
+   "https://github.com/NVIDIA/nvapi/blob/main/NvApiDriverSettings.h"
+  ]
+ },
+ {
+  "id": "gpu.nv-threaded-optimization-on",
+  "name": "NVIDIA: Threaded optimization — On",
+  "description": "Forces the OpenGL driver to use a worker thread (OpenGL games only).",
+  "technical": "Sets OGL_THREAD_CONTROL (0x20C1221E) to ENABLE in the global profile instead of Auto. It only affects OpenGL applications (for example Minecraft Java Edition or older id Tech games); DirectX and Vulkan games ignore it. Auto is already right for most systems: try this only if an OpenGL game is CPU-limited on its render thread.",
+  "category": "gpu",
+  "subcategory": "NVIDIA Driver",
+  "impact": "Experimental",
+  "risk": "Low",
+  "restart": "None",
+  "compatibility": {
+   "gpuVendor": [
+    "nvidia"
+   ],
+   "note": "NVIDIA driver settings (NVAPI). Rust build; administrator rights required to change."
+  },
+  "tags": [
+   "Advanced",
+   "Hardware-specific"
+  ],
+  "actions": [
+   {
+    "kind": "nvidiaDrs",
+    "settingId": 549528094,
+    "setting": "Threaded optimization",
+    "value": 1,
+    "valueLabel": "On",
+    "defaultValue": 0
+   }
+  ],
+  "references": [
+   "https://github.com/NVIDIA/nvapi/blob/main/NvApiDriverSettings.h"
+  ]
+ },
+ {
+  "id": "gpu.nv-vsync-force-off",
+  "name": "NVIDIA: Vertical sync — Force off",
+  "description": "Disables V-Sync for every game, regardless of the in-game setting.",
+  "technical": "Sets VSYNCMODE (0x00A879CF) to FORCEOFF in the global profile. Removes the wait for the display refresh, which gives the lowest latency at the cost of screen tearing. With a G-SYNC/FreeSync display most players prefer V-Sync on in the driver plus a frame cap below the refresh rate; this tweak is meant for fixed-refresh displays and competitive players who accept tearing.",
+  "category": "gpu",
+  "subcategory": "NVIDIA Driver",
+  "impact": "Low",
+  "risk": "Low",
+  "restart": "None",
+  "compatibility": {
+   "gpuVendor": [
+    "nvidia"
+   ],
+   "note": "NVIDIA driver settings (NVAPI). Rust build; administrator rights required to change."
+  },
+  "tags": [
+   "Gaming",
+   "Latency",
+   "Hardware-specific"
+  ],
+  "actions": [
+   {
+    "kind": "nvidiaDrs",
+    "settingId": 11041231,
+    "setting": "Vertical sync",
+    "value": 138504007,
+    "valueLabel": "Force off",
+    "defaultValue": 1620202130
+   }
+  ],
+  "warning": "Screen tearing becomes visible. With a variable-refresh (G-SYNC / FreeSync) display this disables its tear-free behaviour.",
+  "references": [
+   "https://github.com/NVIDIA/nvapi/blob/main/NvApiDriverSettings.h"
   ]
  },
  {
@@ -5511,6 +5722,7 @@
   "restart": "Required",
   "compatibility": {},
   "tags": [
+   "Anti-cheat caution",
    "Advanced",
    "Gaming",
    "Requires restart"
@@ -5523,7 +5735,7 @@
     "defaultValue": "Auto"
    }
   ],
-  "warning": "Disables WSL2, Windows Sandbox, Hyper-V, Docker Desktop and all VBS security features. Some anti-cheat systems require VBS. If BitLocker / Device Encryption is on, suspend it before changing boot configuration, otherwise the next boot may ask for the recovery key.",
+  "warning": "Disables WSL2, Windows Sandbox, Hyper-V, Docker Desktop and all VBS security features. Some anti-cheat systems require VBS: FACEIT AC and Riot Vanguard can refuse to start without Memory Integrity (HVCI), VBS or the hypervisor on Windows 11 — re-enable before playing those games. SUPRABBYS never changes TPM or Secure Boot. If BitLocker / Device Encryption is on, suspend it before changing boot configuration, otherwise the next boot may ask for the recovery key.",
   "references": [
    "https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/bcdedit--set",
    "https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity"

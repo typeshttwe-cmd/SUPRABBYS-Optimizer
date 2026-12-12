@@ -77,6 +77,7 @@ pub fn target_text(a: &TweakAction) -> String {
         TweakAction::ScheduledTask(t) => (if t.enabled { "Enabled" } else { "Disabled" }).into(),
         TweakAction::PowerShell(p) => p.expected.clone(),
         TweakAction::Appx(_) => "Not installed".into(),
+        TweakAction::NvidiaDrs(n) => n.value_label.clone(),
     }
 }
 
@@ -114,6 +115,7 @@ pub fn describe_action(a: &TweakAction) -> String {
         TweakAction::ScheduledTask(t) => format!("{} scheduled task {}", if t.enabled { "Enable" } else { "Disable" }, t.task),
         TweakAction::PowerShell(p) => format!("PowerShell: {}", p.label),
         TweakAction::Appx(x) => format!("Remove AppX package {} for the current user", x.package),
+        TweakAction::NvidiaDrs(n) => format!("NVIDIA {} profile: {} = {}", nv_scope(n), n.setting, n.value_label),
     }
 }
 
@@ -132,6 +134,9 @@ pub fn verification_text(a: &TweakAction) -> String {
         }
         TweakAction::PowerShell(p) => format!("Detection script output equals \"{}\"", p.expected),
         TweakAction::Appx(x) => format!("Get-AppxPackage {} returns nothing", x.package),
+        TweakAction::NvidiaDrs(n) => {
+            format!("Read {} back from the NVIDIA {} profile through NVAPI (expect {})", n.setting, nv_scope(n), n.value_label)
+        }
     }
 }
 
@@ -169,6 +174,18 @@ pub fn rollback_text(a: &TweakAction) -> String {
             "Not automatically reversible — reinstall \"{}\" from the Microsoft Store.",
             x.reinstall_hint
         ),
+        TweakAction::NvidiaDrs(n) => format!(
+            "Restore the previous value of {} in the NVIDIA {} profile; if it was not set before, the user value is removed so the driver default applies again.",
+            n.setting,
+            nv_scope(n)
+        ),
+    }
+}
+
+fn nv_scope(n: &NvidiaDrsAction) -> String {
+    match &n.app {
+        Some(app) => format!("\"{app}\""),
+        None => "global".into(),
     }
 }
 
@@ -248,6 +265,23 @@ pub fn read_action(exec: &dyn Executor, a: &TweakAction) -> ExecResult<ReadResul
                 display: (if installed { "Installed" } else { "Not installed" }).into(),
             }
         }
+        TweakAction::NvidiaDrs(n) => match exec.nv_drs_get(n.app.as_deref(), n.setting_id)? {
+            None => ReadResult {
+                supported: false,
+                value: Value::Null,
+                display: "NVIDIA driver settings are not available on this system".into(),
+            },
+            Some(v) => {
+                // Snapshot = the user value (null = not set); `effective` is what the driver uses.
+                let effective = v.effective.or(v.user_value).or(n.default_value);
+                let display = match (v.user_value, effective) {
+                    (Some(u), _) => crate::nvsettings::value_label(n.setting_id, u),
+                    (None, Some(e)) => format!("Driver default ({})", crate::nvsettings::value_label(n.setting_id, e)),
+                    (None, None) => "Driver default".into(),
+                };
+                ReadResult { supported: true, value: json!({ "user": v.user_value, "effective": effective }), display }
+            }
+        },
     })
 }
 
@@ -288,6 +322,7 @@ pub fn action_matches(a: &TweakAction, r: &ReadResult) -> bool {
         TweakAction::ScheduledTask(t) => r.value == Value::Bool(t.enabled),
         TweakAction::PowerShell(p) => r.value.as_str() == Some(p.expected.as_str()),
         TweakAction::Appx(_) => r.value == Value::Bool(false),
+        TweakAction::NvidiaDrs(n) => r.value.get("effective").and_then(Value::as_u64) == Some(n.value as u64),
     }
 }
 
@@ -341,6 +376,12 @@ pub fn apply_action(exec: &dyn Executor, a: &TweakAction, previous: &ReadResult)
             }
             Ok(())
         }
+        TweakAction::NvidiaDrs(n) => {
+            if !crate::nvsettings::is_valid(n.setting_id, n.value) {
+                return Err(ExecError::new(format!("{} = {} is not a documented NVIDIA value", n.setting, n.value)));
+            }
+            exec.nv_drs_set(n.app.as_deref(), n.setting_id, n.value)
+        }
     }
 }
 
@@ -389,6 +430,17 @@ pub fn restore_action(exec: &dyn Executor, a: &TweakAction, previous: &Value) ->
             }
             Ok(())
         }
+        TweakAction::NvidiaDrs(n) => {
+            // Snapshots hold {"user": n|null, "effective": ...}; a bare number or null is accepted too.
+            let user = match previous {
+                Value::Object(_) => previous.get("user").and_then(Value::as_u64),
+                other => other.as_u64(),
+            };
+            match user {
+                Some(u) => exec.nv_drs_set(n.app.as_deref(), n.setting_id, u as u32),
+                None => exec.nv_drs_delete(n.app.as_deref(), n.setting_id),
+            }
+        }
         TweakAction::Appx(x) => {
             if previous == &Value::Bool(true) {
                 return Err(ExecError::new(format!(
@@ -427,6 +479,7 @@ pub fn restore_default(exec: &dyn Executor, a: &TweakAction) -> ExecResult<bool>
                 .map(|_| true),
         },
         TweakAction::ScheduledTask(t) => exec.task_set(&t.task, !t.enabled).map(|_| true),
+        TweakAction::NvidiaDrs(n) => exec.nv_drs_delete(n.app.as_deref(), n.setting_id).map(|_| true),
         TweakAction::PowerShell(_) | TweakAction::Appx(_) => Ok(false),
     }
 }
@@ -442,6 +495,7 @@ pub fn implementation_types(actions: &[TweakAction]) -> Vec<&'static str> {
             TweakAction::ScheduledTask(_) => "Scheduled Task",
             TweakAction::PowerShell(_) => "PowerShell",
             TweakAction::Appx(_) => "AppX",
+            TweakAction::NvidiaDrs(_) => "NVIDIA Driver",
         };
         if !out.contains(&t) {
             out.push(t);
