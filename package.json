@@ -17,6 +17,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "validate:tweaks": "vitest run tests/tweaks",
+    "export:data": "esbuild scripts/export-data.ts --bundle --platform=node --format=esm --outfile=scripts/.export-data.tmp.mjs --log-level=warning && node scripts/.export-data.tmp.mjs",
     "dist": "npm run build && electron-builder --win"
   },
   "build": {

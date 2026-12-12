@@ -26,7 +26,7 @@ A tweak is **data**, not code. The engine (`src/engine`) applies, verifies and r
   category, subcategory,
   impact: 'Very High' | 'High' | 'Medium' | 'Low' | 'Experimental',
   risk: 'Low' | 'Moderate' | 'High',
-  restart: 'None' | 'Sign out' | 'Recommended' | 'Required',
+  restart: 'None' | 'Recommended' | 'Required',
   compatibility: { os?, minBuild?, maxBuild?, gpuVendor?, cpuVendor?, desktopOnly?, requiresSsd?, note? },
   tags: TweakTag[],
   actions: TweakAction[],

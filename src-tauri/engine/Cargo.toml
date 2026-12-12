@@ -1,0 +1,20 @@
+[package]
+name = "suprabbys-engine"
+version = "0.1.0"
+edition = "2021"
+description = "SUPRABBYS tweak engine: write-ahead snapshots, verification and rollback"
+license = "UNLICENSED"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+regex = "1"
+base64 = "0.22"
+rand = "0.9"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+windows-service = "0.8"

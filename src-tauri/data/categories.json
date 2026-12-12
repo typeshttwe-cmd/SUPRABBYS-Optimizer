@@ -1,0 +1,16 @@
+{
+ "cpu": "CPU",
+ "gpu": "GPU",
+ "ram": "RAM",
+ "gaming": "Gaming",
+ "latency": "Input Latency",
+ "network": "Network",
+ "windows": "Windows",
+ "services": "Services",
+ "debloat": "Debloat",
+ "storage": "Storage",
+ "boot": "Boot",
+ "usb": "USB & Peripherals",
+ "power": "Power Management",
+ "advanced": "Advanced Tweaks"
+}
