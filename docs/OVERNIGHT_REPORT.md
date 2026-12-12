@@ -32,7 +32,12 @@ Branch: `tauri-rust` in `typeshttwe-cmd/SUPRABBYS-Optimizer`. All work happened 
 | `387b180` | Hardware detection and the live monitor ported to Rust; GPU details (NVML, HAGS, ReBAR) |
 | `ad5d79e` | Raycast-style redesign: 8-section shell, Spotlight, GPU page, real-data dashboard, Gaming Profiles inspect/restore |
 | `920dace` | Manual managers ported to Rust: services, startup apps, registry, BCD, power plans, profile import/export, diagnostics export |
-| *(final)* | README, this report and polish — see `git log` |
+| `343d49d` | README update, this report, CPU metrics layout |
+| *(this one)* | Push status recorded below |
+
+## Push status
+
+`tauri-rust` was pushed to `origin` (github.com/typeshttwe-cmd/SUPRABBYS-Optimizer) as a **new branch**. There was no force-push, and no remote work existed to overwrite. After the push, `git rev-parse origin/tauri-rust` matched the local HEAD (`343d49d`). This note was then committed and pushed the same way. `main` is unchanged.
 
 ## UI redesign
 
