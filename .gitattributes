@@ -1,0 +1,5 @@
+* text=auto eol=lf
+# Captured Windows command output: keep byte-exact for parser tests.
+tests/fixtures/** -text
+*.png binary
+*.ico binary

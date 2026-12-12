@@ -1,0 +1,30 @@
+/**
+ * Preload (sandboxed): exposes `window.suprabbys`, forwarding each call over the
+ * single "api" IPC channel. No Node APIs reach the renderer; the main process
+ * re-validates every method name against its own whitelist.
+ */
+import { contextBridge, ipcRenderer } from 'electron';
+
+const METHODS = [
+  'getStatus', 'getSettings', 'updateSettings', 'setMode', 'detect', 'apply', 'revert', 'revertBatch', 'revertAll', 'conflicts',
+  'getHistory', 'clearSimulatedHistory', 'getLogs', 'getHardware', 'getRecommendations', 'startMonitor', 'stopMonitor', 'getMonitorHistory',
+  'listServices', 'setServiceStart', 'listStartup', 'setStartupEnabled', 'registryList', 'registrySet', 'registryDelete', 'bcdRead', 'bcdSet',
+  'listPowerPlans', 'setActivePowerPlan', 'createRestorePoint', 'listProfiles', 'saveProfile', 'deleteProfile', 'exportProfile', 'importProfile',
+  'listBenchmarks', 'importBenchmarkCsv', 'runPresentMon', 'runMicroBenchmark', 'deleteBenchmark', 'compareBenchmarks', 'exportBenchmarkReport', 'exportDiagnostics',
+] as const;
+
+const subscribe = (channel: string) => (cb: (payload: unknown) => void) => {
+  const h = (_: unknown, payload: unknown) => cb(payload);
+  ipcRenderer.on(channel, h);
+  return () => {
+    ipcRenderer.removeListener(channel, h);
+  };
+};
+
+const api: Record<string, unknown> = {
+  onLog: subscribe('event:log'),
+  onMonitorSample: subscribe('event:monitor'),
+};
+for (const m of METHODS) api[m] = (...args: unknown[]) => ipcRenderer.invoke('api', m, args);
+
+contextBridge.exposeInMainWorld('suprabbys', api);

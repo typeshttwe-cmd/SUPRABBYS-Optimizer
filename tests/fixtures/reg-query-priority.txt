@@ -1,0 +1,5 @@
+﻿
+HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\PriorityControl
+    ConvertibleSlateMode    REG_DWORD    0x0
+    Win32PrioritySeparation    REG_DWORD    0x2
+

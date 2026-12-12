@@ -1,0 +1,12 @@
+node_modules/
+dist/
+release/
+coverage/
+*.log
+*.tsbuildinfo
+.env
+.env.*
+.claude/settings.local.json
+.vite/
+Thumbs.db
+desktop.ini
