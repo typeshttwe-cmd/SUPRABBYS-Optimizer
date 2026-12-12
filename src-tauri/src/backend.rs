@@ -13,6 +13,8 @@ use suprabbys_engine::executors::windows::{run_powershell, WindowsExecutor};
 use suprabbys_engine::history::FileHistoryStore;
 use suprabbys_engine::*;
 
+mod managers;
+
 pub struct Backend {
     pub engine: TweakEngine,
     sim: Arc<SimulationExecutor>,
@@ -390,6 +392,9 @@ impl Backend {
 
     /// Dispatch one UI call. Every method name the UI may use is listed here.
     pub fn call(&self, method: &str, args: &[Value]) -> Result<Value, String> {
+        if let Some(r) = self.call_manager(method, args) {
+            return r;
+        }
         match method {
             "getStatus" => Ok(self.status()),
             "getSettings" => Ok(Value::Object(self.settings.lock().unwrap().clone())),
@@ -504,24 +509,13 @@ impl Backend {
             // Benchmarking is not ported: report "no data" rather than inventing any.
             "listBenchmarks" => Ok(json!([])),
 
-            "setServiceStart"
-            | "listStartup"
-            | "setStartupEnabled"
-            | "registrySet"
-            | "registryDelete"
-            | "bcdSet"
-            | "listPowerPlans"
-            | "setActivePowerPlan"
-            | "exportProfile"
-            | "importProfile"
-            | "importBenchmarkCsv"
+            "importBenchmarkCsv"
             | "runPresentMon"
             | "runMicroBenchmark"
             | "deleteBenchmark"
             | "compareBenchmarks"
-            | "exportBenchmarkReport"
-            | "exportDiagnostics" => Err(format!(
-                "\"{method}\" is not available in the Rust build yet."
+            | "exportBenchmarkReport" => Err(format!(
+                "\"{method}\" (benchmarking) is not available in the Rust build yet."
             )),
 
             _ => Err(format!("Unknown method {method}")),
@@ -598,8 +592,63 @@ mod tests {
             real_before
         );
 
+        // Managers: simulated writes go through the engine and never reach Windows.
+        let reg_path = "HKCU\\Software\\SUPRABBYS-Test";
+        let r = b
+            .call(
+                "registrySet",
+                &[
+                    json!(reg_path),
+                    json!("Probe"),
+                    json!("REG_DWORD"),
+                    json!(7),
+                ],
+            )
+            .unwrap();
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["simulated"], true);
+        assert!(b.real.reg_read(reg_path, "Probe").unwrap().is_none());
         assert!(b
-            .call("exportDiagnostics", &[])
+            .call(
+                "registrySet",
+                &[json!("HKU\\x"), json!("a"), json!("REG_SZ"), json!("b")]
+            )
+            .is_err());
+        assert!(b
+            .call("bcdSet", &[json!("device"), json!("partition=C:")])
+            .unwrap_err()
+            .contains("protected"));
+        assert!(b
+            .call("setActivePowerPlan", &[json!("not-a-guid")])
+            .is_err());
+        let plans = b.call("listPowerPlans", &[]).unwrap();
+        let plans = plans.as_array().unwrap();
+        assert!(!plans.is_empty(), "powercfg lists at least one plan");
+        let real_active = b.real.ps("powercfg /getactivescheme", &[]).unwrap().stdout;
+        if let Some(other) = plans.iter().find(|p| p["active"] == false) {
+            let guid = other["guid"].as_str().unwrap();
+            let r = b.call("setActivePowerPlan", &[json!(guid)]).unwrap();
+            assert_eq!(r["ok"], true, "{r}");
+            assert_eq!(r["simulated"], true);
+            let after = b.call("listPowerPlans", &[]).unwrap();
+            let active: Vec<_> = after
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|p| p["active"] == true)
+                .collect();
+            assert_eq!(active.len(), 1);
+            assert_eq!(active[0]["guid"], guid, "simulated activation is visible");
+        }
+        assert_eq!(
+            b.real.ps("powercfg /getactivescheme", &[]).unwrap().stdout,
+            real_active,
+            "real power plan untouched"
+        );
+        assert!(b.call("listStartup", &[]).unwrap().is_array());
+
+        assert!(b
+            .call("runPresentMon", &[])
             .unwrap_err()
             .contains("not available in the Rust build yet"));
         assert!(b.call("nope", &[]).is_err());

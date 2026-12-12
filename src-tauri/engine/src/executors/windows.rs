@@ -139,7 +139,9 @@ fn split_hive(path: &str) -> ExecResult<(RegKey, &str)> {
 
 fn utf16_to_string(bytes: &[u8]) -> String {
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
     String::from_utf16_lossy(&units)
@@ -230,7 +232,7 @@ fn encode(v: &RegValue) -> ExecResult<(winreg::enums::RegType, Vec<u8>)> {
                 .chars()
                 .filter(|c| !c.is_whitespace() && *c != ',')
                 .collect();
-            if h.len() % 2 != 0 {
+            if !h.len().is_multiple_of(2) {
                 return Err(bad());
             }
             let bytes = (0..h.len())
@@ -481,14 +483,8 @@ impl Executor for WindowsExecutor {
         let (key, _) = root
             .create_subkey_with_flags(sub, KEY_SET_VALUE | KEY_WOW64_64KEY)
             .map_err(|e| io_err(format!("Could not open {path} for writing"), e))?;
-        key.set_raw_value(
-            name,
-            &winreg::RegValue {
-                vtype,
-                bytes: bytes.into(),
-            },
-        )
-        .map_err(|e| io_err(format!("Could not write {path}\\{name}"), e))
+        key.set_raw_value(name, &winreg::RegValue { vtype, bytes })
+            .map_err(|e| io_err(format!("Could not write {path}\\{name}"), e))
     }
 
     fn reg_delete(&self, path: &str, name: &str) -> ExecResult<()> {

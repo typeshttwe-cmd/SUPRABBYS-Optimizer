@@ -75,6 +75,8 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+// Each symbol is cast to the exact fn-pointer type of the struct field it is assigned to.
+#[allow(clippy::missing_transmute_annotations)]
 fn load() -> Option<Lib> {
     unsafe {
         let mut module = LoadLibraryW(wide("nvml.dll").as_ptr());

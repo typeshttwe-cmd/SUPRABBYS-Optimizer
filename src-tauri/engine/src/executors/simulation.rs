@@ -41,7 +41,7 @@ pub struct SimulationExecutor {
     base: Arc<dyn Executor>,
     o: Mutex<Overlay>,
     /// Detect scripts of the database: the only scripts allowed to reach the real system.
-    read_only: HashSet<String>,
+    read_only: Mutex<HashSet<String>>,
 }
 
 fn k(a: &str, b: &str) -> String {
@@ -62,12 +62,25 @@ impl SimulationExecutor {
         SimulationExecutor {
             base,
             o: Mutex::new(Overlay::default()),
-            read_only,
+            read_only: Mutex::new(read_only),
         }
     }
 
     fn ov(&self) -> MutexGuard<'_, Overlay> {
         self.o.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Register the detect scripts of ad-hoc (manager) changes as read-only, like
+    /// the database ones, so their state can be read in simulation.
+    pub fn link_tweaks(&self, defs: &[TweakDefinition]) {
+        let mut ro = self.read_only.lock().unwrap_or_else(|p| p.into_inner());
+        for t in defs {
+            for a in &t.actions {
+                if let TweakAction::PowerShell(p) = a {
+                    ro.insert(p.detect.clone());
+                }
+            }
+        }
     }
 
     pub fn reset(&self) {
@@ -269,7 +282,12 @@ impl Executor for SimulationExecutor {
                 code: 0,
             });
         }
-        if self.read_only.contains(script) {
+        if self
+            .read_only
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains(script)
+        {
             return self.base.ps(script, vars);
         }
         Ok(PsResult {
@@ -280,10 +298,15 @@ impl Executor for SimulationExecutor {
     }
 
     fn prefetch_ps(&self, scripts: &[String]) {
+        let ro = self
+            .read_only
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
         let o = self.ov();
         let real: Vec<String> = scripts
             .iter()
-            .filter(|s| self.read_only.contains(*s) && !o.ps_state.contains_key(*s))
+            .filter(|s| ro.contains(*s) && !o.ps_state.contains_key(*s))
             .cloned()
             .collect();
         drop(o);
