@@ -15,3 +15,4 @@ desktop.ini
 target/
 
 scripts/.export-data.tmp.mjs
+src-tauri/gen/

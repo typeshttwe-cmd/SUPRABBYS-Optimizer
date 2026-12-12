@@ -17,6 +17,8 @@ let resolved: SuprabbysApi | null = null;
 export function getApi(): Promise<SuprabbysApi> {
   apiPromise ??= (async () => {
     if (window.suprabbys) return window.suprabbys;
+    const tauri = await import('./tauri-bridge');
+    if (tauri.isTauri()) return tauri.createTauriApi();
     const { createPreviewBackend } = await import('./preview/preview-backend');
     return createPreviewBackend();
   })().then((a) => (resolved = a));
