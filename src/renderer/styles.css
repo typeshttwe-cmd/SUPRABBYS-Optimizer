@@ -452,3 +452,4 @@ table.data tbody tr:hover td { background: rgb(255 255 255 / 0.015); }
 @keyframes flash { 0%, 30% { box-shadow: 0 0 0 2px var(--accent-line), 0 0 0 6px var(--accent-soft); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .inspect-list li > :first-child { min-width: 0; }
 .inspect-list li > :last-child { flex: none; white-space: nowrap; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
+.metrics.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }

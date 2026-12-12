@@ -34,7 +34,7 @@ export default function CpuRamPage() {
           </div>
           <div className="card-body grid" style={{ gap: 14 }}>
             <LineChart ariaLabel="CPU utilization, last 60 seconds" max={100} unit="%" series={[{ label: 'CPU', values: samples.map((s) => s.cpu.usage), color: 'var(--accent)' }]} />
-            <div className="metrics">
+            <div className="metrics c3">
               <Metric label="Cores / threads" value={hw ? `${hw.cpu.cores} / ${hw.cpu.threads}` : '—'} />
               <Metric label="Base clock" value={hw?.cpu.baseClockMHz ? nf.format(hw.cpu.baseClockMHz) : '—'} unit=" MHz" />
               <Metric label="Effective clock" value={last?.cpu.clockMHz != null ? nf.format(last.cpu.clockMHz) : '—'} unit=" MHz" />
