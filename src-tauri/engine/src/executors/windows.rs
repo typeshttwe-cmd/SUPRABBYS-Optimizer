@@ -42,7 +42,13 @@ pub fn run(file: &str, args: &[&str], timeout: Duration) -> RunOutput {
         .spawn();
     let mut child = match child {
         Ok(c) => c,
-        Err(e) => return RunOutput { stdout: String::new(), stderr: format!("Could not start {file}: {e}"), code: -1 },
+        Err(e) => {
+            return RunOutput {
+                stdout: String::new(),
+                stderr: format!("Could not start {file}: {e}"),
+                code: -1,
+            }
+        }
     };
     let mut so = child.stdout.take().unwrap();
     let mut se = child.stderr.take().unwrap();
@@ -74,15 +80,23 @@ pub fn run(file: &str, args: &[&str], timeout: Duration) -> RunOutput {
     if code == -2 {
         stderr = format!("{file} timed out after {}s", timeout.as_secs());
     }
-    RunOutput { stdout, stderr, code }
+    RunOutput {
+        stdout,
+        stderr,
+        code,
+    }
 }
 
-const PS_PRELUDE: &str = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;$ProgressPreference='SilentlyContinue';";
+const PS_PRELUDE: &str =
+    "[Console]::OutputEncoding=[Text.Encoding]::UTF8;$ProgressPreference='SilentlyContinue';";
 
 pub fn run_powershell(script: &str, vars: &[(&str, &str)], timeout: Duration) -> PsResult {
     let mut full = String::from(PS_PRELUDE);
     for (k, v) in vars {
-        let name: String = k.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        let name: String = k
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
         full.push_str(&format!("${name} = {};", ps_quote(v)));
     }
     full.push('\n');
@@ -91,10 +105,21 @@ pub fn run_powershell(script: &str, vars: &[(&str, &str)], timeout: Duration) ->
     let encoded = base64::engine::general_purpose::STANDARD.encode(utf16);
     let r = run(
         "powershell.exe",
-        &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &encoded],
+        &[
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-EncodedCommand",
+            &encoded,
+        ],
         timeout,
     );
-    PsResult { stdout: r.stdout, stderr: r.stderr, code: r.code }
+    PsResult {
+        stdout: r.stdout,
+        stderr: r.stderr,
+        code: r.code,
+    }
 }
 
 // ───────────────────────────── registry helpers ─────────────────────────────
@@ -113,12 +138,18 @@ fn split_hive(path: &str) -> ExecResult<(RegKey, &str)> {
 }
 
 fn utf16_to_string(bytes: &[u8]) -> String {
-    let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
     String::from_utf16_lossy(&units)
 }
 
 fn string_to_utf16(s: &str) -> Vec<u8> {
-    s.encode_utf16().chain(std::iter::once(0)).flat_map(|u| u.to_le_bytes()).collect()
+    s.encode_utf16()
+        .chain(std::iter::once(0))
+        .flat_map(|u| u.to_le_bytes())
+        .collect()
 }
 
 /// Decode a raw registry value. Unsupported types (REG_NONE, …) → `None`.
@@ -127,17 +158,30 @@ fn decode(vtype: &winreg::enums::RegType, bytes: &[u8]) -> Option<RegValue> {
         REG_DWORD => {
             let mut b = [0u8; 4];
             b[..bytes.len().min(4)].copy_from_slice(&bytes[..bytes.len().min(4)]);
-            RegValue { reg_type: RegType::Dword, data: RegData::Number(u32::from_le_bytes(b) as i64) }
+            RegValue {
+                reg_type: RegType::Dword,
+                data: RegData::Number(u32::from_le_bytes(b) as i64),
+            }
         }
         REG_QWORD => {
             let mut b = [0u8; 8];
             b[..bytes.len().min(8)].copy_from_slice(&bytes[..bytes.len().min(8)]);
-            RegValue { reg_type: RegType::Qword, data: RegData::Number(u64::from_le_bytes(b) as i64) }
+            RegValue {
+                reg_type: RegType::Qword,
+                data: RegData::Number(u64::from_le_bytes(b) as i64),
+            }
         }
         REG_SZ | REG_EXPAND_SZ => {
             let s = utf16_to_string(bytes).trim_end_matches('\0').to_string();
-            let t = if *vtype == REG_SZ { RegType::Sz } else { RegType::ExpandSz };
-            RegValue { reg_type: t, data: RegData::Text(s) }
+            let t = if *vtype == REG_SZ {
+                RegType::Sz
+            } else {
+                RegType::ExpandSz
+            };
+            RegValue {
+                reg_type: t,
+                data: RegData::Text(s),
+            }
         }
         REG_MULTI_SZ => {
             let s = utf16_to_string(bytes);
@@ -145,11 +189,17 @@ fn decode(vtype: &winreg::enums::RegType, bytes: &[u8]) -> Option<RegValue> {
             while parts.last().is_some_and(|p| p.is_empty()) {
                 parts.pop();
             }
-            RegValue { reg_type: RegType::MultiSz, data: RegData::Multi(parts) }
+            RegValue {
+                reg_type: RegType::MultiSz,
+                data: RegData::Multi(parts),
+            }
         }
         REG_BINARY => {
             let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-            RegValue { reg_type: RegType::Binary, data: RegData::Text(hex) }
+            RegValue {
+                reg_type: RegType::Binary,
+                data: RegData::Text(hex),
+            }
         }
         _ => return None,
     })
@@ -159,7 +209,9 @@ fn encode(v: &RegValue) -> ExecResult<(winreg::enums::RegType, Vec<u8>)> {
     let bad = || ExecError::new(format!("Value does not match type {}", v.reg_type.as_str()));
     Ok(match (v.reg_type, &v.data) {
         (RegType::Dword, RegData::Number(n)) => {
-            let x = u32::try_from(*n).or_else(|_| i32::try_from(*n).map(|i| i as u32)).map_err(|_| bad())?;
+            let x = u32::try_from(*n)
+                .or_else(|_| i32::try_from(*n).map(|i| i as u32))
+                .map_err(|_| bad())?;
             (REG_DWORD, x.to_le_bytes().to_vec())
         }
         (RegType::Qword, RegData::Number(n)) => (REG_QWORD, (*n as u64).to_le_bytes().to_vec()),
@@ -174,11 +226,18 @@ fn encode(v: &RegValue) -> ExecResult<(winreg::enums::RegType, Vec<u8>)> {
             (REG_MULTI_SZ, b)
         }
         (RegType::Binary, RegData::Text(h)) => {
-            let h: String = h.chars().filter(|c| !c.is_whitespace() && *c != ',').collect();
+            let h: String = h
+                .chars()
+                .filter(|c| !c.is_whitespace() && *c != ',')
+                .collect();
             if h.len() % 2 != 0 {
                 return Err(bad());
             }
-            let bytes = (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16)).collect::<Result<Vec<_>, _>>().map_err(|_| bad())?;
+            let bytes = (0..h.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&h[i..i + 2], 16))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| bad())?;
             (REG_BINARY, bytes)
         }
         _ => return Err(bad()),
@@ -186,7 +245,11 @@ fn encode(v: &RegValue) -> ExecResult<(winreg::enums::RegType, Vec<u8>)> {
 }
 
 fn io_err(what: String, e: std::io::Error) -> ExecError {
-    let hint = if e.kind() == ErrorKind::PermissionDenied { " (access denied: administrator rights required)" } else { "" };
+    let hint = if e.kind() == ErrorKind::PermissionDenied {
+        " (access denied: administrator rights required)"
+    } else {
+        ""
+    };
     ExecError::with_detail(format!("{what}{hint}"), e.to_string())
 }
 
@@ -233,7 +296,11 @@ ConvertTo-Json -InputObject @($__res) -Compress -Depth 3
 
 impl WindowsExecutor {
     pub fn new() -> Self {
-        WindowsExecutor { bcd_cache: Mutex::new(None), ps_cache: Mutex::new(HashMap::new()), appx_cache: Mutex::new(None) }
+        WindowsExecutor {
+            bcd_cache: Mutex::new(None),
+            ps_cache: Mutex::new(HashMap::new()),
+            appx_cache: Mutex::new(None),
+        }
     }
     fn invalidate_bcd(&self) {
         *self.bcd_cache.lock().unwrap() = None;
@@ -243,7 +310,12 @@ impl WindowsExecutor {
     pub fn run_batch(scripts: &[String]) -> Option<Vec<PsResult>> {
         let list: Vec<String> = scripts
             .iter()
-            .map(|s| format!("'{}'", base64::engine::general_purpose::STANDARD.encode(s.as_bytes())))
+            .map(|s| {
+                format!(
+                    "'{}'",
+                    base64::engine::general_purpose::STANDARD.encode(s.as_bytes())
+                )
+            })
             .collect();
         let program = format!("$__scripts = @({})\n{BATCH_RUNNER}", list.join(","));
         let r = run_powershell(&program, &[], T_PS * 4);
@@ -260,7 +332,15 @@ impl WindowsExecutor {
         if rows.len() != scripts.len() {
             return None;
         }
-        Some(rows.into_iter().map(|x| PsResult { stdout: x.o.unwrap_or_default(), stderr: x.e.unwrap_or_default(), code: x.c }).collect())
+        Some(
+            rows.into_iter()
+                .map(|x| PsResult {
+                    stdout: x.o.unwrap_or_default(),
+                    stderr: x.e.unwrap_or_default(),
+                    code: x.c,
+                })
+                .collect(),
+        )
     }
 
     fn appx_names(&self) -> ExecResult<Vec<String>> {
@@ -272,9 +352,17 @@ impl WindowsExecutor {
         }
         let r = run_powershell("Get-AppxPackage | ForEach-Object { $_.Name }", &[], T_PS);
         if r.code != 0 {
-            return Err(ExecError::with_detail("Could not list AppX packages", r.stderr));
+            return Err(ExecError::with_detail(
+                "Could not list AppX packages",
+                r.stderr,
+            ));
         }
-        let v: Vec<String> = r.stdout.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+        let v: Vec<String> = r
+            .stdout
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
         *c = Some((Instant::now(), v.clone()));
         Ok(v)
     }
@@ -310,13 +398,21 @@ pub fn wildcard_match(pattern: &str, text: &str) -> bool {
 /// `Enabled` of the task's `<Settings>` block in `schtasks /query /xml` output
 /// (absent = enabled). Trigger blocks have their own `<Enabled>` and are ignored.
 pub fn task_xml_enabled(xml: &str) -> bool {
-    let Some(start) = xml.find("<Settings>") else { return true };
-    let end = xml[start..].find("</Settings>").map(|e| start + e).unwrap_or(xml.len());
+    let Some(start) = xml.find("<Settings>") else {
+        return true;
+    };
+    let end = xml[start..]
+        .find("</Settings>")
+        .map(|e| start + e)
+        .unwrap_or(xml.len());
     let settings = &xml[start..end];
     // Skip nested blocks that may carry their own Enabled element.
     let mut flat = settings.to_string();
     for tag in ["IdleSettings", "NetworkSettings", "MaintenanceSettings"] {
-        while let (Some(a), Some(b)) = (flat.find(&format!("<{tag}>")), flat.find(&format!("</{tag}>"))) {
+        while let (Some(a), Some(b)) = (
+            flat.find(&format!("<{tag}>")),
+            flat.find(&format!("</{tag}>")),
+        ) {
             if b < a {
                 break;
             }
@@ -348,7 +444,11 @@ fn split_task(task: &str) -> (String, String) {
 }
 
 fn tool_err(what: String, r: &RunOutput) -> ExecError {
-    let d = if r.stdout.trim().is_empty() { r.stderr.trim() } else { r.stdout.trim() };
+    let d = if r.stdout.trim().is_empty() {
+        r.stderr.trim()
+    } else {
+        r.stdout.trim()
+    };
     ExecError::with_detail(what, d)
 }
 
@@ -381,8 +481,14 @@ impl Executor for WindowsExecutor {
         let (key, _) = root
             .create_subkey_with_flags(sub, KEY_SET_VALUE | KEY_WOW64_64KEY)
             .map_err(|e| io_err(format!("Could not open {path} for writing"), e))?;
-        key.set_raw_value(name, &winreg::RegValue { vtype, bytes: bytes.into() })
-            .map_err(|e| io_err(format!("Could not write {path}\\{name}"), e))
+        key.set_raw_value(
+            name,
+            &winreg::RegValue {
+                vtype,
+                bytes: bytes.into(),
+            },
+        )
+        .map_err(|e| io_err(format!("Could not write {path}\\{name}"), e))
     }
 
     fn reg_delete(&self, path: &str, name: &str) -> ExecResult<()> {
@@ -410,7 +516,13 @@ impl Executor for WindowsExecutor {
         let values = key
             .enum_values()
             .filter_map(Result::ok)
-            .filter_map(|(n, v)| decode(&v.vtype, &v.bytes).map(|d| NamedRegValue { name: n, reg_type: d.reg_type, data: d.data }))
+            .filter_map(|(n, v)| {
+                decode(&v.vtype, &v.bytes).map(|d| NamedRegValue {
+                    name: n,
+                    reg_type: d.reg_type,
+                    data: d.data,
+                })
+            })
             .collect();
         Ok(Some(RegListing { subkeys, values }))
     }
@@ -420,12 +532,19 @@ impl Executor for WindowsExecutor {
         use windows_service::service::{ServiceAccess, ServiceStartType as WinStart, ServiceState};
         use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
         let mgr = ServiceManager::local_computer(None::<&OsStr>, ServiceManagerAccess::CONNECT)
-            .map_err(|e| ExecError::with_detail("Could not open the Service Control Manager", e.to_string()))?;
-        let svc = match mgr.open_service(name, ServiceAccess::QUERY_CONFIG | ServiceAccess::QUERY_STATUS) {
+            .map_err(|e| {
+                ExecError::with_detail("Could not open the Service Control Manager", e.to_string())
+            })?;
+        let svc = match mgr.open_service(
+            name,
+            ServiceAccess::QUERY_CONFIG | ServiceAccess::QUERY_STATUS,
+        ) {
             Ok(s) => s,
             Err(_) => return Ok(None), // not installed (or not visible to this user)
         };
-        let cfg = svc.query_config().map_err(|e| ExecError::with_detail(format!("Could not query {name}"), e.to_string()))?;
+        let cfg = svc.query_config().map_err(|e| {
+            ExecError::with_detail(format!("Could not query {name}"), e.to_string())
+        })?;
         let status = svc.query_status().map(|s| match s.current_state {
             ServiceState::Running => ServiceStatus::Running,
             ServiceState::Stopped => ServiceStatus::Stopped,
@@ -442,7 +561,10 @@ impl Executor for WindowsExecutor {
             WinStart::Disabled => ServiceStartType::Disabled,
         };
         if start == ServiceStartType::Automatic {
-            let delayed = self.reg_read(&format!("HKLM\\SYSTEM\\CurrentControlSet\\Services\\{name}"), "DelayedAutostart")?;
+            let delayed = self.reg_read(
+                &format!("HKLM\\SYSTEM\\CurrentControlSet\\Services\\{name}"),
+                "DelayedAutostart",
+            )?;
             if matches!(delayed.map(|d| d.data), Some(RegData::Number(1))) {
                 start = ServiceStartType::AutomaticDelayed;
             }
@@ -456,7 +578,11 @@ impl Executor for WindowsExecutor {
     }
 
     fn service_set_start(&self, name: &str, start: ServiceStartType) -> ExecResult<()> {
-        let r = run("sc.exe", &["config", name, "start=", sc_start(start)], T_SHORT);
+        let r = run(
+            "sc.exe",
+            &["config", name, "start=", sc_start(start)],
+            T_SHORT,
+        );
         if r.code != 0 {
             return Err(tool_err(format!("Could not set {name} to {start:?}"), &r));
         }
@@ -487,10 +613,13 @@ impl Executor for WindowsExecutor {
             s: Option<String>,
             dl: Option<bool>,
         }
-        let v: serde_json::Value = serde_json::from_str(r.stdout.trim()).unwrap_or(serde_json::Value::Array(vec![]));
+        let v: serde_json::Value =
+            serde_json::from_str(r.stdout.trim()).unwrap_or(serde_json::Value::Array(vec![]));
         let rows: Vec<Row> = match v {
             serde_json::Value::Array(_) => serde_json::from_value(v).unwrap_or_default(),
-            other => serde_json::from_value::<Row>(other).map(|r| vec![r]).unwrap_or_default(),
+            other => serde_json::from_value::<Row>(other)
+                .map(|r| vec![r])
+                .unwrap_or_default(),
         };
         Ok(rows
             .into_iter()
@@ -512,7 +641,12 @@ impl Executor for WindowsExecutor {
                     Some("Stop Pending") => ServiceStatus::StopPending,
                     _ => ServiceStatus::Unknown,
                 };
-                ServiceInfo { display_name: x.d.unwrap_or_else(|| x.n.clone()), name: x.n, start_type: start, status }
+                ServiceInfo {
+                    display_name: x.d.unwrap_or_else(|| x.n.clone()),
+                    name: x.n,
+                    start_type: start,
+                    status,
+                }
             })
             .collect())
     }
@@ -535,7 +669,11 @@ impl Executor for WindowsExecutor {
     }
     fn bcd_set(&self, element: &str, value: &str) -> ExecResult<()> {
         self.invalidate_bcd();
-        let r = run("bcdedit.exe", &["/set", "{current}", element, value], T_SHORT);
+        let r = run(
+            "bcdedit.exe",
+            &["/set", "{current}", element, value],
+            T_SHORT,
+        );
         if r.code != 0 {
             return Err(tool_err(format!("bcdedit /set {element} failed"), &r));
         }
@@ -543,16 +681,27 @@ impl Executor for WindowsExecutor {
     }
     fn bcd_delete(&self, element: &str) -> ExecResult<()> {
         self.invalidate_bcd();
-        let r = run("bcdedit.exe", &["/deletevalue", "{current}", element], T_SHORT);
+        let r = run(
+            "bcdedit.exe",
+            &["/deletevalue", "{current}", element],
+            T_SHORT,
+        );
         if r.code != 0 {
-            return Err(tool_err(format!("bcdedit /deletevalue {element} failed"), &r));
+            return Err(tool_err(
+                format!("bcdedit /deletevalue {element} failed"),
+                &r,
+            ));
         }
         Ok(())
     }
 
     // ─── power ───
     fn power_read(&self, sub: &str, set: &str) -> ExecResult<Option<PowerSettingValue>> {
-        let r = run("powercfg.exe", &["/qh", "SCHEME_CURRENT", sub, set], T_SHORT);
+        let r = run(
+            "powercfg.exe",
+            &["/qh", "SCHEME_CURRENT", sub, set],
+            T_SHORT,
+        );
         if r.code != 0 {
             return Ok(None);
         }
@@ -560,7 +709,11 @@ impl Executor for WindowsExecutor {
     }
     fn power_write(&self, sub: &str, set: &str, v: PowerSettingValue) -> ExecResult<()> {
         for (flag, val) in [("/setacvalueindex", v.ac), ("/setdcvalueindex", v.dc)] {
-            let r = run("powercfg.exe", &[flag, "SCHEME_CURRENT", sub, set, &val.to_string()], T_SHORT);
+            let r = run(
+                "powercfg.exe",
+                &[flag, "SCHEME_CURRENT", sub, set, &val.to_string()],
+                T_SHORT,
+            );
             if r.code != 0 {
                 return Err(tool_err(format!("powercfg {flag} {sub} {set} failed"), &r));
             }
@@ -569,7 +722,11 @@ impl Executor for WindowsExecutor {
         Ok(())
     }
     fn power_unhide(&self, sub: &str, set: &str) -> ExecResult<()> {
-        run("powercfg.exe", &["-attributes", sub, set, "-ATTRIB_HIDE"], T_SHORT);
+        run(
+            "powercfg.exe",
+            &["-attributes", sub, set, "-ATTRIB_HIDE"],
+            T_SHORT,
+        );
         Ok(())
     }
 
@@ -578,20 +735,33 @@ impl Executor for WindowsExecutor {
         // schtasks' XML is language-independent and ~50x faster than starting PowerShell.
         let r = run("schtasks.exe", &["/query", "/tn", task, "/xml"], T_SHORT);
         if r.code != 0 || !r.stdout.contains("<Task") {
-            return Ok(TaskInfo { exists: false, enabled: false });
+            return Ok(TaskInfo {
+                exists: false,
+                enabled: false,
+            });
         }
-        Ok(TaskInfo { exists: true, enabled: task_xml_enabled(&r.stdout) })
+        Ok(TaskInfo {
+            exists: true,
+            enabled: task_xml_enabled(&r.stdout),
+        })
     }
     fn task_set(&self, task: &str, enabled: bool) -> ExecResult<()> {
         let (path, name) = split_task(task);
         let verb = if enabled { "Enable" } else { "Disable" };
         let r = run_powershell(
-            &format!("{verb}-ScheduledTask -TaskPath {} -TaskName {} -ErrorAction Stop | Out-Null", ps_quote(&path), ps_quote(&name)),
+            &format!(
+                "{verb}-ScheduledTask -TaskPath {} -TaskName {} -ErrorAction Stop | Out-Null",
+                ps_quote(&path),
+                ps_quote(&name)
+            ),
             &[],
             T_PS,
         );
         if r.code != 0 {
-            return Err(ExecError::with_detail(format!("Could not {} task {task}", verb.to_lowercase()), r.stderr));
+            return Err(ExecError::with_detail(
+                format!("Could not {} task {task}", verb.to_lowercase()),
+                r.stderr,
+            ));
         }
         Ok(())
     }
@@ -623,10 +793,19 @@ impl Executor for WindowsExecutor {
         let results: Vec<(String, PsResult)> = std::thread::scope(|s| {
             let handles: Vec<_> = unique
                 .chunks(per)
-                .map(|chunk| s.spawn(move || Self::run_batch(chunk).map(|r| chunk.iter().cloned().zip(r).collect::<Vec<_>>())))
+                .map(|chunk| {
+                    s.spawn(move || {
+                        Self::run_batch(chunk)
+                            .map(|r| chunk.iter().cloned().zip(r).collect::<Vec<_>>())
+                    })
+                })
                 .collect();
             // A failed batch simply leaves its scripts uncached: they run individually later.
-            handles.into_iter().filter_map(|h| h.join().ok().flatten()).flatten().collect()
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().ok().flatten())
+                .flatten()
+                .collect()
         });
         let now = Instant::now();
         let mut c = self.ps_cache.lock().unwrap();
@@ -641,9 +820,19 @@ impl Executor for WindowsExecutor {
     }
     fn appx_remove(&self, pkg: &str) -> ExecResult<()> {
         *self.appx_cache.lock().unwrap() = None;
-        let r = run_powershell(&format!("Get-AppxPackage -Name {} | Remove-AppxPackage -ErrorAction Stop", ps_quote(pkg)), &[], T_PS);
+        let r = run_powershell(
+            &format!(
+                "Get-AppxPackage -Name {} | Remove-AppxPackage -ErrorAction Stop",
+                ps_quote(pkg)
+            ),
+            &[],
+            T_PS,
+        );
         if r.code != 0 {
-            return Err(ExecError::with_detail(format!("Could not remove {pkg}"), r.stderr));
+            return Err(ExecError::with_detail(
+                format!("Could not remove {pkg}"),
+                r.stderr,
+            ));
         }
         Ok(())
     }
@@ -678,21 +867,43 @@ mod tests {
         let disabled = "<Task><Triggers><TimeTrigger><Enabled>true</Enabled></TimeTrigger></Triggers><Settings><Enabled>false</Enabled></Settings></Task>";
         let enabled = "<Task><Triggers><TimeTrigger><Enabled>false</Enabled></TimeTrigger></Triggers><Settings><StartWhenAvailable>true</StartWhenAvailable></Settings></Task>";
         assert!(!task_xml_enabled(disabled));
-        assert!(task_xml_enabled(enabled), "a disabled trigger does not disable the task");
+        assert!(
+            task_xml_enabled(enabled),
+            "a disabled trigger does not disable the task"
+        );
     }
 
     #[test]
     fn registry_round_trip_encoding() {
         for v in [
-            RegValue { reg_type: RegType::Dword, data: RegData::Number(4294967295) },
-            RegValue { reg_type: RegType::Qword, data: RegData::Number(1 << 40) },
-            RegValue { reg_type: RegType::Sz, data: RegData::Text("Hëllo".into()) },
-            RegValue { reg_type: RegType::MultiSz, data: RegData::Multi(vec!["a".into(), "b c".into()]) },
-            RegValue { reg_type: RegType::Binary, data: RegData::Text("00ff10".into()) },
+            RegValue {
+                reg_type: RegType::Dword,
+                data: RegData::Number(4294967295),
+            },
+            RegValue {
+                reg_type: RegType::Qword,
+                data: RegData::Number(1 << 40),
+            },
+            RegValue {
+                reg_type: RegType::Sz,
+                data: RegData::Text("Hëllo".into()),
+            },
+            RegValue {
+                reg_type: RegType::MultiSz,
+                data: RegData::Multi(vec!["a".into(), "b c".into()]),
+            },
+            RegValue {
+                reg_type: RegType::Binary,
+                data: RegData::Text("00ff10".into()),
+            },
         ] {
             let (t, b) = encode(&v).unwrap();
             assert_eq!(decode(&t, &b), Some(v));
         }
-        assert!(encode(&RegValue { reg_type: RegType::Dword, data: RegData::Text("x".into()) }).is_err());
+        assert!(encode(&RegValue {
+            reg_type: RegType::Dword,
+            data: RegData::Text("x".into())
+        })
+        .is_err());
     }
 }

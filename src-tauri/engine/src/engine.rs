@@ -125,7 +125,11 @@ impl TweakEngine {
         let msg = format!(
             "Executor switched to {}{}",
             exec.name(),
-            if exec.simulated() { " (simulation — no system changes)" } else { "" }
+            if exec.simulated() {
+                " (simulation — no system changes)"
+            } else {
+                ""
+            }
         );
         *self.exec.write().unwrap() = exec;
         self.log(LogLevel::Info, msg, None, None);
@@ -141,7 +145,10 @@ impl TweakEngine {
         if let Some(i) = self.by_id.get(id) {
             return Ok(self.tweaks[*i].clone());
         }
-        lock(&self.adhoc).get(id).cloned().ok_or_else(|| format!("Unknown tweak: {id}"))
+        lock(&self.adhoc)
+            .get(id)
+            .cloned()
+            .ok_or_else(|| format!("Unknown tweak: {id}"))
     }
 
     // ─────────── logging ───────────
@@ -151,8 +158,19 @@ impl TweakEngine {
     pub fn logs(&self) -> Vec<LogEntry> {
         lock(&self.logs).iter().cloned().collect()
     }
-    fn log(&self, level: LogLevel, message: impl Into<String>, tweak_id: Option<&str>, sink: Option<&mut Vec<LogEntry>>) {
-        let e = LogEntry { at: now_iso(), level, tweak_id: tweak_id.map(String::from), message: message.into() };
+    fn log(
+        &self,
+        level: LogLevel,
+        message: impl Into<String>,
+        tweak_id: Option<&str>,
+        sink: Option<&mut Vec<LogEntry>>,
+    ) {
+        let e = LogEntry {
+            at: now_iso(),
+            level,
+            tweak_id: tweak_id.map(String::from),
+            message: message.into(),
+        };
         {
             let mut logs = lock(&self.logs);
             logs.push_back(e.clone());
@@ -192,7 +210,11 @@ impl TweakEngine {
         self.history.save(records)
     }
     /// Update one record and persist the whole history.
-    fn update_record(&self, record_id: &str, f: impl FnOnce(&mut HistoryRecord)) -> Result<(), String> {
+    fn update_record(
+        &self,
+        record_id: &str,
+        f: impl FnOnce(&mut HistoryRecord),
+    ) -> Result<(), String> {
         let mut g = self.records()?;
         let recs = g.as_mut().unwrap();
         if let Some(r) = recs.iter_mut().find(|r| r.record_id == record_id) {
@@ -245,7 +267,11 @@ impl TweakEngine {
     }
 
     /// Detect many tweaks on `concurrency` worker threads; output order matches `ids`.
-    pub fn detect_all(&self, ids: Option<&[String]>, concurrency: usize) -> Vec<Result<TweakState, String>> {
+    pub fn detect_all(
+        &self,
+        ids: Option<&[String]>,
+        concurrency: usize,
+    ) -> Vec<Result<TweakState, String>> {
         let all: Vec<String>;
         let ids = match ids {
             Some(x) => x,
@@ -268,7 +294,8 @@ impl TweakEngine {
             self.executor().prefetch_ps(&scripts);
         }
         let next = AtomicUsize::new(0);
-        let out: Vec<Mutex<Option<Result<TweakState, String>>>> = ids.iter().map(|_| Mutex::new(None)).collect();
+        let out: Vec<Mutex<Option<Result<TweakState, String>>>> =
+            ids.iter().map(|_| Mutex::new(None)).collect();
         std::thread::scope(|s| {
             for _ in 0..concurrency.clamp(1, ids.len().max(1)) {
                 s.spawn(|| loop {
@@ -280,7 +307,9 @@ impl TweakEngine {
                 });
             }
         });
-        out.into_iter().map(|m| m.into_inner().unwrap().unwrap()).collect()
+        out.into_iter()
+            .map(|m| m.into_inner().unwrap().unwrap())
+            .collect()
     }
 
     // ─────────── apply ───────────
@@ -291,9 +320,16 @@ impl TweakEngine {
 
     /// Apply a change built at runtime (manager pages); its definition is stored in
     /// the history record so it stays revertible across restarts.
-    pub fn apply_adhoc(&self, def: TweakDefinition, opts: &ApplyOptions) -> Result<ApplyResult, String> {
+    pub fn apply_adhoc(
+        &self,
+        def: TweakDefinition,
+        opts: &ApplyOptions,
+    ) -> Result<ApplyResult, String> {
         if self.by_id.contains_key(&def.id) {
-            return Err(format!("Ad-hoc id collides with database tweak: {}", def.id));
+            return Err(format!(
+                "Ad-hoc id collides with database tweak: {}",
+                def.id
+            ));
         }
         let id = def.id.clone();
         lock(&self.adhoc).insert(id.clone(), def);
@@ -305,7 +341,13 @@ impl TweakEngine {
         let exec = self.executor();
         let simulated = exec.simulated();
         let mut log = Vec::new();
-        let result = |log: Vec<LogEntry>, ok, status, skipped, error: Option<String>, rolled_back, verified| ApplyResult {
+        let result = |log: Vec<LogEntry>,
+                      ok,
+                      status,
+                      skipped,
+                      error: Option<String>,
+                      rolled_back,
+                      verified| ApplyResult {
             id: id.to_string(),
             ok,
             status,
@@ -319,12 +361,33 @@ impl TweakEngine {
 
         let compat = check_compatibility(&t.compatibility, &self.profile());
         if !compat.compatible {
-            self.log(LogLevel::Warn, format!("Skipped (incompatible): {}", compat.reason.clone().unwrap_or_default()), Some(id), Some(&mut log));
-            return Ok(result(log, false, TweakStatus::Unsupported, Some(SkipReason::Incompatible), compat.reason, None, false));
+            self.log(
+                LogLevel::Warn,
+                format!(
+                    "Skipped (incompatible): {}",
+                    compat.reason.clone().unwrap_or_default()
+                ),
+                Some(id),
+                Some(&mut log),
+            );
+            return Ok(result(
+                log,
+                false,
+                TweakStatus::Unsupported,
+                Some(SkipReason::Incompatible),
+                compat.reason,
+                None,
+                false,
+            ));
         }
 
         if t.actions.iter().any(|a| !is_reversible(a)) && !opts.confirm_irreversible {
-            self.log(LogLevel::Warn, "Skipped: contains an irreversible action and was not explicitly confirmed", Some(id), Some(&mut log));
+            self.log(
+                LogLevel::Warn,
+                "Skipped: contains an irreversible action and was not explicitly confirmed",
+                Some(id),
+                Some(&mut log),
+            );
             return Ok(result(
                 log,
                 false,
@@ -344,20 +407,60 @@ impl TweakEngine {
                 Err(e) => {
                     let msg = format!("Could not read current state: {}", e.full());
                     self.log(LogLevel::Error, msg.clone(), Some(id), Some(&mut log));
-                    return Ok(result(log, false, TweakStatus::Failed, None, Some(msg), None, false));
+                    return Ok(result(
+                        log,
+                        false,
+                        TweakStatus::Failed,
+                        None,
+                        Some(msg),
+                        None,
+                        false,
+                    ));
                 }
             }
         }
 
-        let supported: Vec<usize> = (0..t.actions.len()).filter(|i| reads[*i].supported).collect();
+        let supported: Vec<usize> = (0..t.actions.len())
+            .filter(|i| reads[*i].supported)
+            .collect();
         if supported.is_empty() {
-            self.log(LogLevel::Warn, "Skipped: no action is supported on this system", Some(id), Some(&mut log));
-            return Ok(result(log, false, TweakStatus::Unsupported, Some(SkipReason::Unsupported), None, None, false));
+            self.log(
+                LogLevel::Warn,
+                "Skipped: no action is supported on this system",
+                Some(id),
+                Some(&mut log),
+            );
+            return Ok(result(
+                log,
+                false,
+                TweakStatus::Unsupported,
+                Some(SkipReason::Unsupported),
+                None,
+                None,
+                false,
+            ));
         }
-        let to_change: Vec<usize> = supported.iter().copied().filter(|i| !action_matches(&t.actions[*i], &reads[*i])).collect();
+        let to_change: Vec<usize> = supported
+            .iter()
+            .copied()
+            .filter(|i| !action_matches(&t.actions[*i], &reads[*i]))
+            .collect();
         if to_change.is_empty() && !opts.force {
-            self.log(LogLevel::Info, "Already applied — nothing to do", Some(id), Some(&mut log));
-            return Ok(result(log, true, TweakStatus::Applied, Some(SkipReason::AlreadyApplied), None, None, true));
+            self.log(
+                LogLevel::Info,
+                "Already applied — nothing to do",
+                Some(id),
+                Some(&mut log),
+            );
+            return Ok(result(
+                log,
+                true,
+                TweakStatus::Applied,
+                Some(SkipReason::AlreadyApplied),
+                None,
+                None,
+                true,
+            ));
         }
         let indices = if opts.force { supported } else { to_change };
 
@@ -369,11 +472,22 @@ impl TweakEngine {
             applied_at: now_iso(),
             batch_id: opts.batch_id.clone().unwrap_or_else(|| new_id("batch")),
             simulated,
-            snapshots: indices.iter().map(|i| ActionSnapshot { index: *i, previous: reads[*i].value.clone(), captured: true }).collect(),
+            snapshots: indices
+                .iter()
+                .map(|i| ActionSnapshot {
+                    index: *i,
+                    previous: reads[*i].value.clone(),
+                    captured: true,
+                })
+                .collect(),
             outcome: Outcome::Pending,
             reverted_at: None,
             error: None,
-            adhoc: if self.by_id.contains_key(id) { None } else { Some(t.clone()) },
+            adhoc: if self.by_id.contains_key(id) {
+                None
+            } else {
+                Some(t.clone())
+            },
         };
         let record_id = record.record_id.clone();
         {
@@ -384,14 +498,26 @@ impl TweakEngine {
                 recs.pop();
                 let msg = format!("Could not save the snapshot, nothing was changed: {e}");
                 self.log(LogLevel::Error, msg.clone(), Some(id), Some(&mut log));
-                return Ok(result(log, false, TweakStatus::Failed, None, Some(msg), None, false));
+                return Ok(result(
+                    log,
+                    false,
+                    TweakStatus::Failed,
+                    None,
+                    Some(msg),
+                    None,
+                    false,
+                ));
             }
         }
         let prefix = if simulated { "[SIMULATION] " } else { "" };
         let n = indices.len();
         self.log(
             LogLevel::Info,
-            format!("{prefix}Applying \"{}\" ({n} change{})", t.name, if n == 1 { "" } else { "s" }),
+            format!(
+                "{prefix}Applying \"{}\" ({n} change{})",
+                t.name,
+                if n == 1 { "" } else { "s" }
+            ),
             Some(id),
             Some(&mut log),
         );
@@ -403,7 +529,12 @@ impl TweakEngine {
             match apply_action(exec.as_ref(), a, &reads[i]) {
                 Ok(()) => {
                     done.push(i);
-                    self.log(LogLevel::Debug, format!("✓ {}", describe_action(a)), Some(id), Some(&mut log));
+                    self.log(
+                        LogLevel::Debug,
+                        format!("✓ {}", describe_action(a)),
+                        Some(id),
+                        Some(&mut log),
+                    );
                 }
                 Err(e) => {
                     let msg = format!("{} failed: {}", describe_action(a), e.full());
@@ -412,26 +543,50 @@ impl TweakEngine {
                     for &j in done.iter().rev() {
                         match restore_action(exec.as_ref(), &t.actions[j], &reads[j].value) {
                             Ok(()) => rolled_back.push(j),
-                            Err(re) => self.log(LogLevel::Error, format!("Rollback of action {j} failed: {}", re.full()), Some(id), Some(&mut log)),
+                            Err(re) => self.log(
+                                LogLevel::Error,
+                                format!("Rollback of action {j} failed: {}", re.full()),
+                                Some(id),
+                                Some(&mut log),
+                            ),
                         }
                     }
                     if !rolled_back.is_empty() {
-                        self.log(LogLevel::Warn, format!("Rolled back {} earlier change(s)", rolled_back.len()), Some(id), Some(&mut log));
+                        self.log(
+                            LogLevel::Warn,
+                            format!("Rolled back {} earlier change(s)", rolled_back.len()),
+                            Some(id),
+                            Some(&mut log),
+                        );
                     }
                     let all_back = rolled_back.len() == done.len();
                     let m = msg.clone();
                     self.update_record(&record_id, |r| {
-                        r.outcome = if all_back { Outcome::Failed } else { Outcome::RevertFailed };
+                        r.outcome = if all_back {
+                            Outcome::Failed
+                        } else {
+                            Outcome::RevertFailed
+                        };
                         r.error = Some(m);
                     })?;
-                    return Ok(result(log, false, TweakStatus::Failed, None, Some(msg), Some(rolled_back), false));
+                    return Ok(result(
+                        log,
+                        false,
+                        TweakStatus::Failed,
+                        None,
+                        Some(msg),
+                        Some(rolled_back),
+                        false,
+                    ));
                 }
             }
         }
 
         // 4. Verify by reading back.
         let state = self.detect(id)?;
-        let verified = indices.iter().all(|i| state.actions.get(*i).is_some_and(|a| a.matches));
+        let verified = indices
+            .iter()
+            .all(|i| state.actions.get(*i).is_some_and(|a| a.matches));
         self.update_record(&record_id, |r| {
             r.outcome = Outcome::Applied;
             if !verified {
@@ -439,7 +594,12 @@ impl TweakEngine {
             }
         })?;
         if verified {
-            self.log(LogLevel::Info, format!("{prefix}Applied and verified"), Some(id), Some(&mut log));
+            self.log(
+                LogLevel::Info,
+                format!("{prefix}Applied and verified"),
+                Some(id),
+                Some(&mut log),
+            );
         } else {
             self.log(
                 LogLevel::Warn,
@@ -451,7 +611,11 @@ impl TweakEngine {
         Ok(result(
             log,
             verified,
-            if verified { TweakStatus::Applied } else { TweakStatus::Failed },
+            if verified {
+                TweakStatus::Applied
+            } else {
+                TweakStatus::Failed
+            },
             None,
             (!verified).then(|| "Verification failed".to_string()),
             None,
@@ -462,11 +626,19 @@ impl TweakEngine {
     pub fn apply_many(&self, ids: &[String], opts: &ApplyOptions) -> BatchOutcome {
         let batch_id = new_id("batch");
         let conflicts = self.conflicts(ids);
-        self.log(LogLevel::Info, format!("Batch {batch_id}: applying {} tweak(s)", ids.len()), None, None);
+        self.log(
+            LogLevel::Info,
+            format!("Batch {batch_id}: applying {} tweak(s)", ids.len()),
+            None,
+            None,
+        );
         let simulated = self.executor().simulated();
         let mut results = Vec::new();
         for id in ids {
-            let o = ApplyOptions { batch_id: Some(batch_id.clone()), ..opts.clone() };
+            let o = ApplyOptions {
+                batch_id: Some(batch_id.clone()),
+                ..opts.clone()
+            };
             results.push(self.apply(id, &o).unwrap_or_else(|e| ApplyResult {
                 id: id.clone(),
                 ok: false,
@@ -479,11 +651,26 @@ impl TweakEngine {
                 log: vec![],
             }));
         }
-        let ok = results.iter().filter(|r| r.ok && r.skipped.is_none()).count();
+        let ok = results
+            .iter()
+            .filter(|r| r.ok && r.skipped.is_none())
+            .count();
         let skipped = results.iter().filter(|r| r.skipped.is_some()).count();
-        let failed = results.iter().filter(|r| !r.ok && r.skipped.is_none()).count();
-        self.log(LogLevel::Info, format!("Batch {batch_id}: {ok} applied, {skipped} skipped, {failed} failed"), None, None);
-        BatchOutcome { batch_id, results, conflicts }
+        let failed = results
+            .iter()
+            .filter(|r| !r.ok && r.skipped.is_none())
+            .count();
+        self.log(
+            LogLevel::Info,
+            format!("Batch {batch_id}: {ok} applied, {skipped} skipped, {failed} failed"),
+            None,
+            None,
+        );
+        BatchOutcome {
+            batch_id,
+            results,
+            conflicts,
+        }
     }
 
     // ─────────── revert ───────────
@@ -503,7 +690,11 @@ impl TweakEngine {
             None => records
                 .iter()
                 .rev()
-                .find(|r| r.tweak_id == id && r.simulated == simulated && matches!(r.outcome, Outcome::Applied | Outcome::RevertFailed))
+                .find(|r| {
+                    r.tweak_id == id
+                        && r.simulated == simulated
+                        && matches!(r.outcome, Outcome::Applied | Outcome::RevertFailed)
+                })
                 .cloned(),
         };
 
@@ -511,34 +702,68 @@ impl TweakEngine {
         let mut used_defaults = false;
         let prefix = if simulated { "[SIMULATION] " } else { "" };
         if let Some(rec) = rec {
-            self.log(LogLevel::Info, format!("{prefix}Reverting \"{}\" from snapshot {}", t.name, rec.record_id), Some(id), Some(&mut log));
+            self.log(
+                LogLevel::Info,
+                format!(
+                    "{prefix}Reverting \"{}\" from snapshot {}",
+                    t.name, rec.record_id
+                ),
+                Some(id),
+                Some(&mut log),
+            );
             for s in rec.snapshots.iter().rev() {
-                let Some(a) = t.actions.get(s.index) else { continue };
+                let Some(a) = t.actions.get(s.index) else {
+                    continue;
+                };
                 match restore_action(exec.as_ref(), a, &s.previous) {
-                    Ok(()) => self.log(LogLevel::Debug, format!("↺ restored: {}", describe_action(a)), Some(id), Some(&mut log)),
+                    Ok(()) => self.log(
+                        LogLevel::Debug,
+                        format!("↺ restored: {}", describe_action(a)),
+                        Some(id),
+                        Some(&mut log),
+                    ),
                     Err(e) => {
                         errors.push(e.full());
-                        self.log(LogLevel::Error, format!("Restore failed: {}", e.full()), Some(id), Some(&mut log));
+                        self.log(
+                            LogLevel::Error,
+                            format!("Restore failed: {}", e.full()),
+                            Some(id),
+                            Some(&mut log),
+                        );
                     }
                 }
             }
             let errs = errors.clone();
             self.update_record(&rec.record_id, |r| {
-                r.outcome = if errs.is_empty() { Outcome::Reverted } else { Outcome::RevertFailed };
+                r.outcome = if errs.is_empty() {
+                    Outcome::Reverted
+                } else {
+                    Outcome::RevertFailed
+                };
                 r.reverted_at = Some(now_iso());
                 if !errs.is_empty() {
                     r.error = Some(errs.join("; "));
                 }
             })?;
         } else {
-            self.log(LogLevel::Info, format!("No snapshot for \"{}\" — restoring Windows defaults", t.name), Some(id), Some(&mut log));
+            self.log(
+                LogLevel::Info,
+                format!(
+                    "No snapshot for \"{}\" — restoring Windows defaults",
+                    t.name
+                ),
+                Some(id),
+                Some(&mut log),
+            );
             used_defaults = true;
             for a in t.actions.iter().rev() {
                 match read_action(exec.as_ref(), a) {
                     Ok(r) if !r.supported => continue,
                     Ok(_) => match restore_default(exec.as_ref(), a) {
                         Ok(true) => {}
-                        Ok(false) => errors.push(format!("No known default for: {}", describe_action(a))),
+                        Ok(false) => {
+                            errors.push(format!("No known default for: {}", describe_action(a)))
+                        }
                         Err(e) => errors.push(e.full()),
                     },
                     Err(e) => errors.push(e.full()),
@@ -561,18 +786,30 @@ impl TweakEngine {
     /// Revert every still-applied record of a batch (newest first).
     pub fn revert_batch(&self, batch_id: &str) -> Result<Vec<RevertResult>, String> {
         let _g = lock(&self.op_lock);
-        let recs: Vec<HistoryRecord> =
-            self.history()?.into_iter().filter(|r| r.batch_id == batch_id && r.outcome == Outcome::Applied).rev().collect();
-        recs.iter().map(|r| self.revert_inner(&r.tweak_id, Some(&r.record_id))).collect()
+        let recs: Vec<HistoryRecord> = self
+            .history()?
+            .into_iter()
+            .filter(|r| r.batch_id == batch_id && r.outcome == Outcome::Applied)
+            .rev()
+            .collect();
+        recs.iter()
+            .map(|r| self.revert_inner(&r.tweak_id, Some(&r.record_id)))
+            .collect()
     }
 
     /// Revert all applied records for the current executor mode (newest first).
     pub fn revert_all(&self) -> Result<Vec<RevertResult>, String> {
         let _g = lock(&self.op_lock);
         let simulated = self.executor().simulated();
-        let recs: Vec<HistoryRecord> =
-            self.history()?.into_iter().filter(|r| r.outcome == Outcome::Applied && r.simulated == simulated).rev().collect();
-        recs.iter().map(|r| self.revert_inner(&r.tweak_id, Some(&r.record_id))).collect()
+        let recs: Vec<HistoryRecord> = self
+            .history()?
+            .into_iter()
+            .filter(|r| r.outcome == Outcome::Applied && r.simulated == simulated)
+            .rev()
+            .collect();
+        recs.iter()
+            .map(|r| self.revert_inner(&r.tweak_id, Some(&r.record_id)))
+            .collect()
     }
 
     pub fn clear_simulated_history(&self) -> Result<(), String> {
@@ -593,7 +830,11 @@ impl TweakEngine {
 fn status_from(actions: &[ActionState], compatible: bool) -> TweakStatus {
     let supported: Vec<&ActionState> = actions.iter().filter(|a| a.supported).collect();
     if supported.is_empty() {
-        return if actions.iter().any(|a| a.error.is_some()) { TweakStatus::Unknown } else { TweakStatus::Unsupported };
+        return if actions.iter().any(|a| a.error.is_some()) {
+            TweakStatus::Unknown
+        } else {
+            TweakStatus::Unsupported
+        };
     }
     if !compatible {
         return TweakStatus::Unsupported;

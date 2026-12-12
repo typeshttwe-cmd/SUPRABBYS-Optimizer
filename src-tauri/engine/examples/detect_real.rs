@@ -15,20 +15,49 @@ use suprabbys_engine::*;
 
 fn main() {
     let tweaks = load_tweaks(TWEAKS_JSON).expect("database");
-    let sim = Arc::new(SimulationExecutor::new(Arc::new(WindowsExecutor::new()), &tweaks));
-    let profile = SystemProfile { os: ProfileOs::Win11, build: 26200, cpu_vendor: ProfileCpu::Other, ..Default::default() };
-    let engine = TweakEngine::new(sim, tweaks, Box::new(MemoryHistoryStore::default()), profile).unwrap();
+    let sim = Arc::new(SimulationExecutor::new(
+        Arc::new(WindowsExecutor::new()),
+        &tweaks,
+    ));
+    let profile = SystemProfile {
+        os: ProfileOs::Win11,
+        build: 26200,
+        cpu_vendor: ProfileCpu::Other,
+        ..Default::default()
+    };
+    let engine = TweakEngine::new(
+        sim,
+        tweaks,
+        Box::new(MemoryHistoryStore::default()),
+        profile,
+    )
+    .unwrap();
 
-    let threads: usize = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(8);
+    let threads: usize = std::env::args()
+        .nth(1)
+        .and_then(|a| a.parse().ok())
+        .unwrap_or(8);
     let t0 = Instant::now();
     let states = engine.detect_all(None, threads);
     let elapsed = t0.elapsed();
 
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for s in states.iter().flatten() {
-        *counts.entry(serde_json::to_value(s.status).unwrap().as_str().unwrap().to_string()).or_default() += 1;
+        *counts
+            .entry(
+                serde_json::to_value(s.status)
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .to_string(),
+            )
+            .or_default() += 1;
     }
-    println!("{} tweaks detected in {:.1}s on {threads} threads", states.len(), elapsed.as_secs_f64());
+    println!(
+        "{} tweaks detected in {:.1}s on {threads} threads",
+        states.len(),
+        elapsed.as_secs_f64()
+    );
     for (k, v) in counts {
         println!("  {k:<12} {v}");
     }

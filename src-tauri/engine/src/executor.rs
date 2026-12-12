@@ -74,21 +74,33 @@ pub struct PsResult {
 #[derive(Debug, thiserror::Error)]
 pub enum ExecError {
     #[error("{message}")]
-    Failed { message: String, detail: Option<String> },
+    Failed {
+        message: String,
+        detail: Option<String>,
+    },
 }
 
 impl ExecError {
     pub fn new(message: impl Into<String>) -> Self {
-        ExecError::Failed { message: message.into(), detail: None }
+        ExecError::Failed {
+            message: message.into(),
+            detail: None,
+        }
     }
     pub fn with_detail(message: impl Into<String>, detail: impl Into<String>) -> Self {
         let d = detail.into();
-        ExecError::Failed { message: message.into(), detail: if d.trim().is_empty() { None } else { Some(d) } }
+        ExecError::Failed {
+            message: message.into(),
+            detail: if d.trim().is_empty() { None } else { Some(d) },
+        }
     }
     /// Message including the tool output, for logs and the UI.
     pub fn full(&self) -> String {
         match self {
-            ExecError::Failed { message, detail: Some(d) } => format!("{message}: {}", d.trim()),
+            ExecError::Failed {
+                message,
+                detail: Some(d),
+            } => format!("{message}: {}", d.trim()),
             ExecError::Failed { message, .. } => message.clone(),
         }
     }
@@ -132,7 +144,12 @@ pub trait Executor: Send + Sync {
     /// Run one phase of a database PowerShell action. The engine always goes
     /// through this, so an executor knows exactly which action a script belongs
     /// to (several tweaks share one revert script). Default: run the script.
-    fn ps_action(&self, action: &PowerShellAction, phase: PsPhase, vars: &[(&str, &str)]) -> ExecResult<PsResult> {
+    fn ps_action(
+        &self,
+        action: &PowerShellAction,
+        phase: PsPhase,
+        vars: &[(&str, &str)],
+    ) -> ExecResult<PsResult> {
         let script = match phase {
             PsPhase::Detect => &action.detect,
             PsPhase::Apply => &action.apply,

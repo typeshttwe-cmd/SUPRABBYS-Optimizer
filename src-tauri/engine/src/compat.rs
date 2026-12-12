@@ -79,7 +79,11 @@ fn cpu_name(v: CpuVendor) -> &'static str {
 }
 
 fn incompatible(reason: String) -> CompatResult {
-    CompatResult { compatible: false, reason: Some(reason), caution: None }
+    CompatResult {
+        compatible: false,
+        reason: Some(reason),
+        caution: None,
+    }
 }
 
 pub fn check_compatibility(c: &Compatibility, p: &SystemProfile) -> CompatResult {
@@ -98,7 +102,10 @@ pub fn check_compatibility(c: &Compatibility, p: &SystemProfile) -> CompatResult
     }
     if p.build > 0 {
         if let Some(min) = c.min_build.filter(|m| p.build < *m) {
-            return incompatible(format!("Requires Windows build {min} or newer (this is {})", p.build));
+            return incompatible(format!(
+                "Requires Windows build {min} or newer (this is {})",
+                p.build
+            ));
         }
         if let Some(max) = c.max_build.filter(|m| p.build > *m) {
             return incompatible(format!("Not applicable after build {max}"));
@@ -130,10 +137,16 @@ pub fn check_compatibility(c: &Compatibility, p: &SystemProfile) -> CompatResult
         return CompatResult {
             compatible: true,
             reason: None,
-            caution: Some("Designed for desktops — increases power draw and heat on battery devices".into()),
+            caution: Some(
+                "Designed for desktops — increases power draw and heat on battery devices".into(),
+            ),
         };
     }
-    CompatResult { compatible: true, reason: None, caution: None }
+    CompatResult {
+        compatible: true,
+        reason: None,
+        caution: None,
+    }
 }
 
 #[cfg(test)]
@@ -155,15 +168,37 @@ mod tests {
     #[test]
     fn os_build_and_vendor_gates() {
         let p = win11();
-        let c = Compatibility { os: Some(vec![OsFamily::Win10]), ..Default::default() };
-        assert_eq!(check_compatibility(&c, &p).reason.as_deref(), Some("Requires Windows 10"));
-        let c = Compatibility { min_build: Some(30000), ..Default::default() };
+        let c = Compatibility {
+            os: Some(vec![OsFamily::Win10]),
+            ..Default::default()
+        };
+        assert_eq!(
+            check_compatibility(&c, &p).reason.as_deref(),
+            Some("Requires Windows 10")
+        );
+        let c = Compatibility {
+            min_build: Some(30000),
+            ..Default::default()
+        };
         assert!(!check_compatibility(&c, &p).compatible);
-        let c = Compatibility { gpu_vendor: Some(vec![Vendor::Amd]), ..Default::default() };
-        assert_eq!(check_compatibility(&c, &p).reason.as_deref(), Some("Requires a AMD GPU"));
-        let c = Compatibility { cpu_vendor: Some(vec![CpuVendor::Intel]), ..Default::default() };
+        let c = Compatibility {
+            gpu_vendor: Some(vec![Vendor::Amd]),
+            ..Default::default()
+        };
+        assert_eq!(
+            check_compatibility(&c, &p).reason.as_deref(),
+            Some("Requires a AMD GPU")
+        );
+        let c = Compatibility {
+            cpu_vendor: Some(vec![CpuVendor::Intel]),
+            ..Default::default()
+        };
         assert!(!check_compatibility(&c, &p).compatible);
-        let c = Compatibility { gpu_vendor: Some(vec![Vendor::Nvidia]), cpu_vendor: Some(vec![CpuVendor::Amd]), ..Default::default() };
+        let c = Compatibility {
+            gpu_vendor: Some(vec![Vendor::Nvidia]),
+            cpu_vendor: Some(vec![CpuVendor::Amd]),
+            ..Default::default()
+        };
         assert!(check_compatibility(&c, &p).compatible);
     }
 
@@ -180,8 +215,17 @@ mod tests {
 
     #[test]
     fn laptop_gets_caution_not_block() {
-        let p = SystemProfile { has_battery: true, ..win11() };
-        let r = check_compatibility(&Compatibility { desktop_only: Some(true), ..Default::default() }, &p);
+        let p = SystemProfile {
+            has_battery: true,
+            ..win11()
+        };
+        let r = check_compatibility(
+            &Compatibility {
+                desktop_only: Some(true),
+                ..Default::default()
+            },
+            &p,
+        );
         assert!(r.compatible);
         assert!(r.caution.is_some());
     }

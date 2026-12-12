@@ -13,7 +13,10 @@ fn hklm() -> RegKey {
 /// writing only succeeds elevated; nothing is written.
 pub fn is_admin() -> bool {
     hklm()
-        .open_subkey_with_flags(r"SOFTWARE\Microsoft\Windows\CurrentVersion", KEY_SET_VALUE | KEY_WOW64_64KEY)
+        .open_subkey_with_flags(
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion",
+            KEY_SET_VALUE | KEY_WOW64_64KEY,
+        )
         .is_ok()
 }
 
@@ -41,11 +44,19 @@ fn cpu_vendor() -> ProfileCpu {
 /// Vendors of installed display adapters (display device class in the registry).
 fn gpu_vendors() -> Vec<Vendor> {
     let mut out = Vec::new();
-    let Ok(class) = hklm().open_subkey(r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}") else {
+    let Ok(class) = hklm().open_subkey(
+        r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}",
+    ) else {
         return out;
     };
-    for name in class.enum_keys().filter_map(Result::ok).filter(|n| n.chars().all(|c| c.is_ascii_digit())) {
-        let Ok(k) = class.open_subkey(&name) else { continue };
+    for name in class
+        .enum_keys()
+        .filter_map(Result::ok)
+        .filter(|n| n.chars().all(|c| c.is_ascii_digit()))
+    {
+        let Ok(k) = class.open_subkey(&name) else {
+            continue;
+        };
         let text = format!(
             "{} {}",
             k.get_value::<String, _>("ProviderName").unwrap_or_default(),
@@ -54,7 +65,10 @@ fn gpu_vendors() -> Vec<Vendor> {
         .to_lowercase();
         let v = if text.contains("nvidia") {
             Some(Vendor::Nvidia)
-        } else if text.contains("advanced micro devices") || text.contains("amd") || text.contains("radeon") {
+        } else if text.contains("advanced micro devices")
+            || text.contains("amd")
+            || text.contains("radeon")
+        {
             Some(Vendor::Amd)
         } else if text.contains("intel") {
             Some(Vendor::Intel)
@@ -71,7 +85,7 @@ fn gpu_vendors() -> Vec<Vendor> {
 }
 
 /// `BatteryFlag` 128 = "no system battery"; 255 = unknown (treated as no battery).
-fn has_battery() -> bool {
+pub fn has_battery() -> bool {
     use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     let mut s: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
     // SAFETY: valid out-pointer to a zeroed struct of the expected type.

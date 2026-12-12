@@ -26,19 +26,33 @@ pub struct Conflict {
 
 fn resource_key(a: &TweakAction) -> Option<String> {
     Some(match a {
-        TweakAction::Registry(r) => format!("reg:{}\\{}", r.path.to_lowercase(), r.name.to_lowercase()),
+        TweakAction::Registry(r) => {
+            format!("reg:{}\\{}", r.path.to_lowercase(), r.name.to_lowercase())
+        }
         TweakAction::Service(s) => format!("svc:{}", s.name.to_lowercase()),
         TweakAction::Bcd(b) => format!("bcd:{}", b.element.to_lowercase()),
-        TweakAction::PowerCfg(p) => format!("pwr:{}/{}", p.subgroup.to_lowercase(), p.setting.to_lowercase()),
+        TweakAction::PowerCfg(p) => format!(
+            "pwr:{}/{}",
+            p.subgroup.to_lowercase(),
+            p.setting.to_lowercase()
+        ),
         TweakAction::ScheduledTask(t) => format!("task:{}", t.task.to_lowercase()),
         TweakAction::Appx(x) => format!("appx:{}", x.package.to_lowercase()),
-        TweakAction::NvidiaDrs(n) => format!("nvdrs:{}/{:08x}", n.app.as_deref().unwrap_or("global").to_lowercase(), n.setting_id),
+        TweakAction::NvidiaDrs(n) => format!(
+            "nvdrs:{}/{:08x}",
+            n.app.as_deref().unwrap_or("global").to_lowercase(),
+            n.setting_id
+        ),
         TweakAction::PowerShell(_) => return None, // opaque script: rely on declared conflicts
     })
 }
 
 fn pair(a: &str, b: &str) -> String {
-    if a <= b { format!("{a}|{b}") } else { format!("{b}|{a}") }
+    if a <= b {
+        format!("{a}|{b}")
+    } else {
+        format!("{b}|{a}")
+    }
 }
 
 pub fn find_conflicts(tweaks: &[&TweakDefinition]) -> Vec<Conflict> {
@@ -51,7 +65,11 @@ pub fn find_conflicts(tweaks: &[&TweakDefinition]) -> Vec<Conflict> {
             if !ids.contains(c.as_str()) || !seen.insert(pair(&t.id, c)) {
                 continue;
             }
-            let other = tweaks.iter().find(|x| &x.id == c).map(|x| x.name.as_str()).unwrap_or(c);
+            let other = tweaks
+                .iter()
+                .find(|x| &x.id == c)
+                .map(|x| x.name.as_str())
+                .unwrap_or(c);
             out.push(Conflict {
                 a: t.id.clone(),
                 b: c.clone(),

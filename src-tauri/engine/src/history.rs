@@ -64,7 +64,10 @@ impl HistoryStore for FileHistoryStore {
         }
         // Same policy as the Electron build: keep the unreadable file for recovery
         // instead of overwriting it, and refuse to continue with an empty history.
-        let backup = self.path.with_extension(format!("json.corrupt-{}", chrono::Utc::now().timestamp_millis()));
+        let backup = self.path.with_extension(format!(
+            "json.corrupt-{}",
+            chrono::Utc::now().timestamp_millis()
+        ));
         let _ = std::fs::copy(&self.path, &backup);
         Err(format!(
             "History file {} could not be read; a copy was saved as {}",
@@ -77,7 +80,11 @@ impl HistoryStore for FileHistoryStore {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         let tmp = self.path.with_extension("json.tmp");
-        let body = serde_json::to_string_pretty(&HistoryFile { version: 1, records: records.to_vec() }).map_err(|e| e.to_string())?;
+        let body = serde_json::to_string_pretty(&HistoryFile {
+            version: 1,
+            records: records.to_vec(),
+        })
+        .map_err(|e| e.to_string())?;
         std::fs::write(&tmp, body).map_err(|e| format!("Could not write history: {e}"))?;
         std::fs::rename(&tmp, &self.path).map_err(|e| format!("Could not replace history: {e}"))
     }
@@ -99,7 +106,10 @@ mod tests {
         std::fs::write(&path, "{\"version\":1,\"records\":[]}").unwrap();
         assert!(store.load().unwrap().is_empty());
         std::fs::write(&path, "{not json").unwrap();
-        assert!(store.load().is_err(), "a corrupt history must not silently become empty");
+        assert!(
+            store.load().is_err(),
+            "a corrupt history must not silently become empty"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

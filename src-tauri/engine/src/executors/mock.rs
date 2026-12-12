@@ -54,7 +54,12 @@ impl MockExecutor {
         self.state.lock().unwrap()
     }
     fn record(&self, call: String) -> ExecResult<()> {
-        let fail = self.fail_on.lock().unwrap().iter().any(|f| call.contains(f.as_str()));
+        let fail = self
+            .fail_on
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|f| call.contains(f.as_str()));
         self.calls.lock().unwrap().push(call.clone());
         if fail {
             return Err(ExecError::new(format!("Injected failure: {call}")));
@@ -70,15 +75,25 @@ impl MockExecutor {
 
     // seeding helpers
     pub fn set_reg(&self, path: &str, name: &str, v: RegValue) {
-        self.st().registry.insert(reg_key(path, name), (name.to_string(), v));
+        self.st()
+            .registry
+            .insert(reg_key(path, name), (name.to_string(), v));
     }
     pub fn get_reg(&self, path: &str, name: &str) -> Option<RegValue> {
-        self.st().registry.get(&reg_key(path, name)).map(|x| x.1.clone())
+        self.st()
+            .registry
+            .get(&reg_key(path, name))
+            .map(|x| x.1.clone())
     }
     pub fn add_service(&self, name: &str, start: ServiceStartType, status: ServiceStatus) {
         self.st().services.insert(
             name.to_lowercase(),
-            ServiceInfo { name: name.into(), display_name: name.into(), start_type: start, status },
+            ServiceInfo {
+                name: name.into(),
+                display_name: name.into(),
+                start_type: start,
+                status,
+            },
         );
     }
     pub fn set_power(&self, sub: &str, set: &str, v: PowerSettingValue) {
@@ -92,15 +107,28 @@ impl MockExecutor {
         self.st().nv.get_or_insert_with(HashMap::new);
     }
     pub fn nv_user(&self, app: Option<&str>, id: u32) -> Option<u32> {
-        self.st().nv.as_ref().and_then(|m| m.get(&nv_key(app, id)).copied())
+        self.st()
+            .nv
+            .as_ref()
+            .and_then(|m| m.get(&nv_key(app, id)).copied())
     }
     pub fn add_appx(&self, pkg: &str) {
         self.st().appx.insert(pkg.to_lowercase());
     }
     pub fn set_ps(&self, script: &str, stdout: &str) {
-        self.st().ps.insert(script.into(), PsResult { stdout: stdout.into(), stderr: String::new(), code: 0 });
+        self.st().ps.insert(
+            script.into(),
+            PsResult {
+                stdout: stdout.into(),
+                stderr: String::new(),
+                code: 0,
+            },
+        );
     }
-    pub fn set_ps_handler(&self, f: impl Fn(&str, &[(&str, &str)]) -> PsResult + Send + Sync + 'static) {
+    pub fn set_ps_handler(
+        &self,
+        f: impl Fn(&str, &[(&str, &str)]) -> PsResult + Send + Sync + 'static,
+    ) {
         *self.ps_handler.lock().unwrap() = Some(Box::new(f));
     }
 }
@@ -118,7 +146,10 @@ impl Executor for MockExecutor {
         Ok(self.get_reg(path, name))
     }
     fn reg_write(&self, path: &str, name: &str, value: &RegValue) -> ExecResult<()> {
-        self.record(format!("regWrite {path}\\{name}={}", serde_json::to_string(&value.data).unwrap()))?;
+        self.record(format!(
+            "regWrite {path}\\{name}={}",
+            serde_json::to_string(&value.data).unwrap()
+        ))?;
         self.set_reg(path, name, value.clone());
         Ok(())
     }
@@ -135,7 +166,11 @@ impl Executor for MockExecutor {
             .registry
             .iter()
             .filter(|(k, _)| k.split("::").next() == Some(prefix.as_str()))
-            .map(|(_, (n, v))| NamedRegValue { name: n.clone(), reg_type: v.reg_type, data: v.data.clone() })
+            .map(|(_, (n, v))| NamedRegValue {
+                name: n.clone(),
+                reg_type: v.reg_type,
+                data: v.data.clone(),
+            })
             .collect();
         let mut subkeys: Vec<String> = Vec::new();
         let sub_prefix = format!("{prefix}\\");
@@ -214,8 +249,14 @@ impl Executor for MockExecutor {
     fn task_get(&self, task: &str) -> ExecResult<TaskInfo> {
         self.record(format!("taskGet {task}"))?;
         Ok(match self.st().tasks.get(&task.to_lowercase()) {
-            None => TaskInfo { exists: false, enabled: false },
-            Some(e) => TaskInfo { exists: true, enabled: *e },
+            None => TaskInfo {
+                exists: false,
+                enabled: false,
+            },
+            Some(e) => TaskInfo {
+                exists: true,
+                enabled: *e,
+            },
         })
     }
     fn task_set(&self, task: &str, enabled: bool) -> ExecResult<()> {
@@ -230,16 +271,18 @@ impl Executor for MockExecutor {
     }
 
     fn ps(&self, script: &str, vars: &[(&str, &str)]) -> ExecResult<PsResult> {
-        self.record(format!("ps {}", script.chars().take(60).collect::<String>()))?;
+        self.record(format!(
+            "ps {}",
+            script.chars().take(60).collect::<String>()
+        ))?;
         if let Some(h) = self.ps_handler.lock().unwrap().as_ref() {
             return Ok(h(script, vars));
         }
-        Ok(self
-            .st()
-            .ps
-            .get(script)
-            .cloned()
-            .unwrap_or(PsResult { stdout: String::new(), stderr: "no mock".into(), code: 1 }))
+        Ok(self.st().ps.get(script).cloned().unwrap_or(PsResult {
+            stdout: String::new(),
+            stderr: "no mock".into(),
+            code: 1,
+        }))
     }
 
     fn appx_installed(&self, pkg: &str) -> ExecResult<bool> {
@@ -257,12 +300,26 @@ impl Executor for MockExecutor {
         let st = self.st();
         let Some(nv) = &st.nv else { return Ok(None) };
         let user = nv.get(&nv_key(app, id)).copied();
-        let inherited = || app.and_then(|_| nv.get(&nv_key(None, id)).copied().or_else(|| st.nv_predefined.get(&nv_key(None, id)).copied()));
-        let effective = user.or_else(|| st.nv_predefined.get(&nv_key(app, id)).copied()).or_else(inherited);
-        Ok(Some(NvDrsValue { user_value: user, effective }))
+        let inherited = || {
+            app.and_then(|_| {
+                nv.get(&nv_key(None, id))
+                    .copied()
+                    .or_else(|| st.nv_predefined.get(&nv_key(None, id)).copied())
+            })
+        };
+        let effective = user
+            .or_else(|| st.nv_predefined.get(&nv_key(app, id)).copied())
+            .or_else(inherited);
+        Ok(Some(NvDrsValue {
+            user_value: user,
+            effective,
+        }))
     }
     fn nv_drs_set(&self, app: Option<&str>, id: u32, value: u32) -> ExecResult<()> {
-        self.record(format!("nvSet {} {id:08x}={value}", app.unwrap_or("global")))?;
+        self.record(format!(
+            "nvSet {} {id:08x}={value}",
+            app.unwrap_or("global")
+        ))?;
         match &mut self.st().nv {
             Some(nv) => {
                 nv.insert(nv_key(app, id), value);

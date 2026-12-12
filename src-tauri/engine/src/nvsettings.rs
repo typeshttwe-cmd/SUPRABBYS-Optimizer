@@ -126,7 +126,10 @@ pub fn value_label(id: u32, value: u32) -> String {
 /// Whether `value` is allowed for the setting (listed value or within its range).
 pub fn is_valid(id: u32, value: u32) -> bool {
     match find(id) {
-        Some(s) => s.values.iter().any(|x| x.value == value) || s.range.is_some_and(|(lo, hi)| (lo..=hi).contains(&value)),
+        Some(s) => {
+            s.values.iter().any(|x| x.value == value)
+                || s.range.is_some_and(|(lo, hi)| (lo..=hi).contains(&value))
+        }
         None => false,
     }
 }
@@ -140,7 +143,11 @@ mod tests {
         let mut ids = std::collections::HashSet::new();
         for s in SETTINGS {
             assert!(ids.insert(s.id), "duplicate id {}", s.name);
-            assert!(is_valid(s.id, s.default), "{} default must be a valid value", s.name);
+            assert!(
+                is_valid(s.id, s.default),
+                "{} default must be a valid value",
+                s.name
+            );
         }
         assert_eq!(value_label(VSYNC_MODE, 0x0841_6747), "Force off");
         assert_eq!(value_label(FRAME_RATE_LIMIT, 141), "141 FPS");

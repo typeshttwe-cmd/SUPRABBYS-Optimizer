@@ -36,6 +36,7 @@ import {
   type AppStatus,
   type BatchResult,
   type ExecutionMode,
+  type GpuDetails,
   type PowerPlan,
   type PresentMonRequest,
   type Profile,
@@ -300,6 +301,23 @@ export class Backend implements SuprabbysApi {
       }
     })();
     return this.hardwarePromise;
+  }
+
+  /** The Electron build has no NVML/NVAPI bridge: report adapters only, no driver settings. */
+  async getGpuDetails(): Promise<GpuDetails> {
+    const hw = await this.getHardware();
+    return {
+      adapters: hw?.gpus ?? null,
+      nvml: { available: false, driverVersion: null, gpus: [] },
+      nvapi: { available: false, reason: 'NVIDIA driver settings require the Rust (Tauri) build', driver: null },
+      hags: { value: null, enabled: null, label: 'Unknown', restartRequired: true },
+      resizableBar: null,
+      nvidiaSettings: [],
+      simulated: this.engine.executor.simulated,
+    };
+  }
+  async setNvidiaSetting(): Promise<ApplyResult> {
+    throw new Error('NVIDIA driver settings require the Rust (Tauri) build.');
   }
 
   async getRecommendations() {

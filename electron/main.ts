@@ -22,6 +22,8 @@ const METHODS: Array<keyof SuprabbysApi> = [
   'listProfiles', 'saveProfile', 'deleteProfile', 'exportProfile', 'importProfile',
   'listBenchmarks', 'importBenchmarkCsv', 'runPresentMon', 'runMicroBenchmark', 'deleteBenchmark', 'compareBenchmarks', 'exportBenchmarkReport',
   'exportDiagnostics',
+  'getGpuDetails',
+  'setNvidiaSetting',
 ];
 
 function createWindow() {

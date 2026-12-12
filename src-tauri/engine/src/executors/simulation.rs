@@ -23,7 +23,6 @@ struct SvcOverlay {
     status: Option<ServiceStatus>,
 }
 
-
 #[derive(Default)]
 struct Overlay {
     /// key `path::name` (lowercase) → (original-case name, value)
@@ -60,7 +59,11 @@ impl SimulationExecutor {
                 }
             }
         }
-        SimulationExecutor { base, o: Mutex::new(Overlay::default()), read_only }
+        SimulationExecutor {
+            base,
+            o: Mutex::new(Overlay::default()),
+            read_only,
+        }
     }
 
     fn ov(&self) -> MutexGuard<'_, Overlay> {
@@ -73,7 +76,14 @@ impl SimulationExecutor {
 
     pub fn change_count(&self) -> usize {
         let o = self.ov();
-        o.reg.len() + o.svc.len() + o.bcd.len() + o.power.len() + o.tasks.len() + o.appx_removed.len() + o.ps_state.len() + o.nv.len()
+        o.reg.len()
+            + o.svc.len()
+            + o.bcd.len()
+            + o.power.len()
+            + o.tasks.len()
+            + o.appx_removed.len()
+            + o.ps_state.len()
+            + o.nv.len()
     }
 }
 
@@ -94,11 +104,15 @@ impl Executor for SimulationExecutor {
         self.base.reg_read(path, name)
     }
     fn reg_write(&self, path: &str, name: &str, value: &RegValue) -> ExecResult<()> {
-        self.ov().reg.insert(k(path, name), (name.to_string(), Over::Set(value.clone())));
+        self.ov()
+            .reg
+            .insert(k(path, name), (name.to_string(), Over::Set(value.clone())));
         Ok(())
     }
     fn reg_delete(&self, path: &str, name: &str) -> ExecResult<()> {
-        self.ov().reg.insert(k(path, name), (name.to_string(), Over::Deleted));
+        self.ov()
+            .reg
+            .insert(k(path, name), (name.to_string(), Over::Deleted));
         Ok(())
     }
     /// Real listing merged with the overlay (simulated writes appear, deletes vanish).
@@ -115,26 +129,45 @@ impl Executor for SimulationExecutor {
         if overlay.is_empty() {
             return Ok(base);
         }
-        let mut values: BTreeMap<String, NamedRegValue> =
-            base.as_ref().map(|b| b.values.iter().map(|v| (v.name.to_lowercase(), v.clone())).collect()).unwrap_or_default();
+        let mut values: BTreeMap<String, NamedRegValue> = base
+            .as_ref()
+            .map(|b| {
+                b.values
+                    .iter()
+                    .map(|v| (v.name.to_lowercase(), v.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
         for (lname, name, v) in overlay {
             match v {
                 Over::Deleted => {
                     values.remove(&lname);
                 }
                 Over::Set(v) => {
-                    values.insert(lname, NamedRegValue { name, reg_type: v.reg_type, data: v.data });
+                    values.insert(
+                        lname,
+                        NamedRegValue {
+                            name,
+                            reg_type: v.reg_type,
+                            data: v.data,
+                        },
+                    );
                 }
             }
         }
         if base.is_none() && values.is_empty() {
             return Ok(None);
         }
-        Ok(Some(RegListing { subkeys: base.map(|b| b.subkeys).unwrap_or_default(), values: values.into_values().collect() }))
+        Ok(Some(RegListing {
+            subkeys: base.map(|b| b.subkeys).unwrap_or_default(),
+            values: values.into_values().collect(),
+        }))
     }
 
     fn service_get(&self, name: &str) -> ExecResult<Option<ServiceInfo>> {
-        let Some(mut s) = self.base.service_get(name)? else { return Ok(None) };
+        let Some(mut s) = self.base.service_get(name)? else {
+            return Ok(None);
+        };
         if let Some(o) = self.ov().svc.get(&name.to_lowercase()) {
             if let Some(st) = o.start {
                 s.start_type = st;
@@ -188,7 +221,9 @@ impl Executor for SimulationExecutor {
         Ok(out)
     }
     fn bcd_set(&self, element: &str, value: &str) -> ExecResult<()> {
-        self.ov().bcd.insert(element.to_lowercase(), Over::Set(value.into()));
+        self.ov()
+            .bcd
+            .insert(element.to_lowercase(), Over::Set(value.into()));
         Ok(())
     }
     fn bcd_delete(&self, element: &str) -> ExecResult<()> {
@@ -213,7 +248,10 @@ impl Executor for SimulationExecutor {
     fn task_get(&self, task: &str) -> ExecResult<TaskInfo> {
         let b = self.base.task_get(task)?;
         Ok(match self.ov().tasks.get(&task.to_lowercase()) {
-            Some(e) if b.exists => TaskInfo { exists: true, enabled: *e },
+            Some(e) if b.exists => TaskInfo {
+                exists: true,
+                enabled: *e,
+            },
             _ => b,
         })
     }
@@ -225,33 +263,55 @@ impl Executor for SimulationExecutor {
     /// Free-form scripts: only registered read-only detect scripts may run.
     fn ps(&self, script: &str, vars: &[(&str, &str)]) -> ExecResult<PsResult> {
         if let Some(sim) = self.ov().ps_state.get(script) {
-            return Ok(PsResult { stdout: sim.clone(), stderr: String::new(), code: 0 });
+            return Ok(PsResult {
+                stdout: sim.clone(),
+                stderr: String::new(),
+                code: 0,
+            });
         }
         if self.read_only.contains(script) {
             return self.base.ps(script, vars);
         }
-        Ok(PsResult { stdout: String::new(), stderr: "Simulation mode refused to run an unregistered script".into(), code: 1 })
+        Ok(PsResult {
+            stdout: String::new(),
+            stderr: "Simulation mode refused to run an unregistered script".into(),
+            code: 1,
+        })
     }
 
     fn prefetch_ps(&self, scripts: &[String]) {
         let o = self.ov();
-        let real: Vec<String> =
-            scripts.iter().filter(|s| self.read_only.contains(*s) && !o.ps_state.contains_key(*s)).cloned().collect();
+        let real: Vec<String> = scripts
+            .iter()
+            .filter(|s| self.read_only.contains(*s) && !o.ps_state.contains_key(*s))
+            .cloned()
+            .collect();
         drop(o);
         self.base.prefetch_ps(&real);
     }
 
     /// Apply/revert scripts never run: their effect is recorded against the
     /// action's own detect script (several tweaks share one revert script).
-    fn ps_action(&self, a: &PowerShellAction, phase: PsPhase, vars: &[(&str, &str)]) -> ExecResult<PsResult> {
+    fn ps_action(
+        &self,
+        a: &PowerShellAction,
+        phase: PsPhase,
+        vars: &[(&str, &str)],
+    ) -> ExecResult<PsResult> {
         match phase {
             PsPhase::Detect => self.ps(&a.detect, vars),
             PsPhase::Apply => {
-                self.ov().ps_state.insert(a.detect.clone(), a.expected.clone());
+                self.ov()
+                    .ps_state
+                    .insert(a.detect.clone(), a.expected.clone());
                 Ok(PsResult::default())
             }
             PsPhase::Revert => {
-                let prev = vars.iter().find(|(n, _)| *n == "Previous").map(|(_, v)| v.to_string()).unwrap_or_default();
+                let prev = vars
+                    .iter()
+                    .find(|(n, _)| *n == "Previous")
+                    .map(|(_, v)| v.to_string())
+                    .unwrap_or_default();
                 self.ov().ps_state.insert(a.detect.clone(), prev);
                 Ok(PsResult::default())
             }
@@ -270,13 +330,25 @@ impl Executor for SimulationExecutor {
     }
 
     fn nv_drs_get(&self, app: Option<&str>, id: u32) -> ExecResult<Option<NvDrsValue>> {
-        let Some(real) = self.base.nv_drs_get(app, id)? else { return Ok(None) };
+        let Some(real) = self.base.nv_drs_get(app, id)? else {
+            return Ok(None);
+        };
         let key = nv_key(app, id);
         let o = self.ov();
         Ok(Some(match o.nv.get(&key) {
-            Some(Some(v)) => NvDrsValue { user_value: Some(*v), effective: Some(*v) },
+            Some(Some(v)) => NvDrsValue {
+                user_value: Some(*v),
+                effective: Some(*v),
+            },
             // Simulated delete: the driver default applies (unknown here unless the real value was predefined).
-            Some(None) => NvDrsValue { user_value: None, effective: if real.user_value.is_none() { real.effective } else { None } },
+            Some(None) => NvDrsValue {
+                user_value: None,
+                effective: if real.user_value.is_none() {
+                    real.effective
+                } else {
+                    None
+                },
+            },
             None => real,
         }))
     }

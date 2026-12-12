@@ -200,7 +200,11 @@ pub struct RegistryAction {
     pub value: Option<RegData>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delete: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "double_option")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "double_option"
+    )]
     pub default_value: Option<Option<RegData>>,
 }
 
@@ -233,7 +237,11 @@ pub struct BcdAction {
     pub value: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delete: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "double_option")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "double_option"
+    )]
     pub default_value: Option<Option<String>>,
 }
 

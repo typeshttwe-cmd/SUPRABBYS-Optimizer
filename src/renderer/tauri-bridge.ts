@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { SuprabbysApi } from '../backend/api';
 import type { LogEntry } from '../engine/types';
+import type { MonitorSample } from '../engine/monitor';
 
 type Method = Exclude<keyof SuprabbysApi, 'onLog' | 'onMonitorSample'>;
 
@@ -13,7 +14,7 @@ const METHODS: Method[] = [
   'getStatus', 'getSettings', 'updateSettings', 'setMode',
   'detect', 'apply', 'revert', 'revertBatch', 'revertAll', 'conflicts',
   'getHistory', 'clearSimulatedHistory', 'getLogs',
-  'getHardware', 'getRecommendations', 'startMonitor', 'stopMonitor', 'getMonitorHistory',
+  'getHardware', 'getRecommendations', 'startMonitor', 'stopMonitor', 'getMonitorHistory', 'getGpuDetails', 'setNvidiaSetting',
   'listServices', 'setServiceStart', 'listStartup', 'setStartupEnabled', 'registryList', 'registrySet', 'registryDelete',
   'bcdRead', 'bcdSet', 'listPowerPlans', 'setActivePowerPlan', 'createRestorePoint',
   'listProfiles', 'saveProfile', 'deleteProfile', 'exportProfile', 'importProfile',
@@ -38,7 +39,9 @@ export function createTauriApi(): SuprabbysApi {
     const off = listen<LogEntry>('log', (ev) => cb(ev.payload));
     return () => void off.then((f) => f());
   };
-  // The live monitor is not ported to the Rust backend yet: no samples are sent.
-  api.onMonitorSample = () => () => undefined;
+  api.onMonitorSample = (cb: (s: MonitorSample) => void) => {
+    const off = listen<MonitorSample>('monitor', (ev) => cb(ev.payload));
+    return () => void off.then((f) => f());
+  };
   return api as unknown as SuprabbysApi;
 }

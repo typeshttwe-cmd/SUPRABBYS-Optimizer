@@ -22,7 +22,7 @@ pub mod serde_util;
 pub mod types;
 
 pub use engine::{ApplyOptions, BatchOutcome, TweakEngine};
-pub use executor::{Executor, ExecError};
+pub use executor::{ExecError, Executor};
 pub use types::*;
 
 /// Load the tweak database exported by `npm run export:data`.

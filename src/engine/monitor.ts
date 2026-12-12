@@ -13,7 +13,21 @@ import { run } from './executors/windows';
 export interface MonitorSample {
   at: number;
   cpu: { usage: number | null; clockMHz: number | null; tempC: number | null };
-  gpu: { usage: number | null; tempC: number | null; clockMHz: number | null; vramUsedMB: number | null; vramTotalMB: number | null };
+  gpu: {
+    usage: number | null;
+    tempC: number | null;
+    clockMHz: number | null;
+    vramUsedMB: number | null;
+    vramTotalMB: number | null;
+    /** NVIDIA (NVML) only. */
+    memClockMHz?: number | null;
+    powerW?: number | null;
+    fanPercent?: number | null;
+    memUsage?: number | null;
+    pstate?: number | null;
+    /** Where GPU metrics came from: NVML (NVIDIA driver) or Windows performance counters. */
+    source?: 'nvml' | 'pdh' | 'none';
+  };
   ram: { usedMB: number; totalMB: number; usage: number } | null;
   disk: { activePercent: number | null; readBps: number | null; writeBps: number | null };
   net: { rxBps: number | null; txBps: number | null };

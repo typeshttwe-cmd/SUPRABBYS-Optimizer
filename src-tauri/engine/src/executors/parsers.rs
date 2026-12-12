@@ -27,13 +27,20 @@ pub fn parse_sc_qc(stdout: &str) -> Option<(ServiceStartType, String)> {
     if st == ServiceStartType::Automatic && m.get(2).is_some() {
         st = ServiceStartType::AutomaticDelayed;
     }
-    let display = re(&NAME, r"DISPLAY_NAME\s*:\s*(.+)").captures(stdout).map(|c| c[1].trim().to_string()).unwrap_or_default();
+    let display = re(&NAME, r"DISPLAY_NAME\s*:\s*(.+)")
+        .captures(stdout)
+        .map(|c| c[1].trim().to_string())
+        .unwrap_or_default();
     Some((st, display))
 }
 
 pub fn parse_sc_query_state(stdout: &str) -> ServiceStatus {
     static STATE: OnceLock<Regex> = OnceLock::new();
-    match re(&STATE, r"STATE\s*:\s*(\d)").captures(stdout).map(|c| c[1].to_string()).as_deref() {
+    match re(&STATE, r"STATE\s*:\s*(\d)")
+        .captures(stdout)
+        .map(|c| c[1].to_string())
+        .as_deref()
+    {
         Some("1") => ServiceStatus::Stopped,
         Some("2") => ServiceStatus::StartPending,
         Some("3") => ServiceStatus::StopPending,
@@ -73,7 +80,10 @@ pub fn parse_power_query(stdout: &str) -> Option<PowerSettingValue> {
     if hex.len() < 2 {
         return None;
     }
-    Some(PowerSettingValue { ac: hex[hex.len() - 2], dc: hex[hex.len() - 1] })
+    Some(PowerSettingValue {
+        ac: hex[hex.len() - 2],
+        dc: hex[hex.len() - 1],
+    })
 }
 
 #[cfg(test)]
@@ -81,7 +91,9 @@ mod tests {
     use super::*;
 
     fn fixture(name: &str) -> String {
-        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures").join(name);
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures")
+            .join(name);
         std::fs::read_to_string(&p).unwrap_or_default()
     }
 
@@ -91,14 +103,25 @@ mod tests {
         let (st, name) = parse_sc_qc(out).unwrap();
         assert_eq!(st, ServiceStartType::AutomaticDelayed);
         assert_eq!(name, "Connected User Experiences and Telemetry");
-        assert_eq!(parse_sc_qc("        START_TYPE         : 4   DISABLED").unwrap().0, ServiceStartType::Disabled);
+        assert_eq!(
+            parse_sc_qc("        START_TYPE         : 4   DISABLED")
+                .unwrap()
+                .0,
+            ServiceStartType::Disabled
+        );
         assert!(parse_sc_qc("[SC] OpenService FAILED 1060").is_none());
     }
 
     #[test]
     fn sc_state() {
-        assert_eq!(parse_sc_query_state("        STATE              : 4  RUNNING"), ServiceStatus::Running);
-        assert_eq!(parse_sc_query_state("        STATE              : 1  STOPPED"), ServiceStatus::Stopped);
+        assert_eq!(
+            parse_sc_query_state("        STATE              : 4  RUNNING"),
+            ServiceStatus::Running
+        );
+        assert_eq!(
+            parse_sc_query_state("        STATE              : 1  STOPPED"),
+            ServiceStatus::Stopped
+        );
         assert_eq!(parse_sc_query_state("garbage"), ServiceStatus::Unknown);
     }
 
@@ -114,7 +137,10 @@ mod tests {
     #[test]
     fn power_query() {
         let out = "Power Scheme GUID: 381b4222  (Balanced)\n  Subgroup GUID: 54533251\n    Power Setting GUID: 0cc5b647\n      Minimum Possible Setting: 0x00000000\n      Maximum Possible Setting: 0x00000064\n    Current AC Power Setting Index: 0x00000064\n    Current DC Power Setting Index: 0x00000005\n";
-        assert_eq!(parse_power_query(out), Some(PowerSettingValue { ac: 100, dc: 5 }));
+        assert_eq!(
+            parse_power_query(out),
+            Some(PowerSettingValue { ac: 100, dc: 5 })
+        );
         assert_eq!(parse_power_query("nothing"), None);
     }
 

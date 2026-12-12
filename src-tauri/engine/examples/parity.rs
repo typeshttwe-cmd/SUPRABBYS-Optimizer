@@ -86,9 +86,15 @@ impl Executor for Reference {
         );
         let s = r.stdout.trim();
         if r.code != 0 || s.is_empty() || s == "missing" {
-            return Ok(TaskInfo { exists: false, enabled: false });
+            return Ok(TaskInfo {
+                exists: false,
+                enabled: false,
+            });
         }
-        Ok(TaskInfo { exists: true, enabled: s != "Disabled" })
+        Ok(TaskInfo {
+            exists: true,
+            enabled: s != "Disabled",
+        })
     }
     fn task_set(&self, _: &str, _: bool) -> ExecResult<()> {
         Err(ExecError::new("read-only"))
@@ -97,7 +103,14 @@ impl Executor for Reference {
         Ok(run_powershell(script, vars, T))
     }
     fn appx_installed(&self, pkg: &str) -> ExecResult<bool> {
-        let r = run_powershell(&format!("if (Get-AppxPackage -Name {}) {{ 'yes' }} else {{ 'no' }}", ps_quote(pkg)), &[], T);
+        let r = run_powershell(
+            &format!(
+                "if (Get-AppxPackage -Name {}) {{ 'yes' }} else {{ 'no' }}",
+                ps_quote(pkg)
+            ),
+            &[],
+            T,
+        );
         Ok(r.stdout.trim() == "yes")
     }
     fn appx_remove(&self, _: &str) -> ExecResult<()> {
@@ -105,17 +118,39 @@ impl Executor for Reference {
     }
 }
 
-fn run(exec: Arc<dyn Executor>, tweaks: &[TweakDefinition]) -> (Duration, BTreeMap<String, Vec<(String, bool)>>) {
-    let profile = SystemProfile { os: ProfileOs::Win11, build: 26200, cpu_vendor: ProfileCpu::Other, ..Default::default() };
+fn run(
+    exec: Arc<dyn Executor>,
+    tweaks: &[TweakDefinition],
+) -> (Duration, BTreeMap<String, Vec<(String, bool)>>) {
+    let profile = SystemProfile {
+        os: ProfileOs::Win11,
+        build: 26200,
+        cpu_vendor: ProfileCpu::Other,
+        ..Default::default()
+    };
     let sim = Arc::new(SimulationExecutor::new(exec, tweaks));
-    let e = TweakEngine::new(sim, tweaks.to_vec(), Box::new(MemoryHistoryStore::default()), profile).unwrap();
+    let e = TweakEngine::new(
+        sim,
+        tweaks.to_vec(),
+        Box::new(MemoryHistoryStore::default()),
+        profile,
+    )
+    .unwrap();
     let t0 = Instant::now();
     let states = e.detect_all(None, 8);
     let dt = t0.elapsed();
     let map = states
         .into_iter()
         .flatten()
-        .map(|s| (s.id.clone(), s.actions.iter().map(|a| (a.current.clone(), a.supported)).collect()))
+        .map(|s| {
+            (
+                s.id.clone(),
+                s.actions
+                    .iter()
+                    .map(|a| (a.current.clone(), a.supported))
+                    .collect(),
+            )
+        })
         .collect();
     (dt, map)
 }
@@ -132,6 +167,11 @@ fn main() {
             println!("DIFF {id}\n  reference: {r:?}\n  fast:      {f:?}");
         }
     }
-    println!("fast {:.1}s, reference {:.1}s, {} tweaks, {diffs} differences", t_fast.as_secs_f64(), t_ref.as_secs_f64(), reference.len());
+    println!(
+        "fast {:.1}s, reference {:.1}s, {} tweaks, {diffs} differences",
+        t_fast.as_secs_f64(),
+        t_ref.as_secs_f64(),
+        reference.len()
+    );
     std::process::exit(if diffs == 0 { 0 } else { 1 });
 }

@@ -117,7 +117,8 @@ type FnCreateProfile = unsafe extern "C" fn(Handle, *mut DrsProfile, *mut Handle
 type FnGlobalProfile = unsafe extern "C" fn(Handle, *mut Handle) -> NvStatus;
 type FnFindProfile = unsafe extern "C" fn(Handle, *const u16, *mut Handle) -> NvStatus;
 type FnCreateApp = unsafe extern "C" fn(Handle, Handle, *mut DrsApplication) -> NvStatus;
-type FnFindApp = unsafe extern "C" fn(Handle, *const u16, *mut Handle, *mut DrsApplication) -> NvStatus;
+type FnFindApp =
+    unsafe extern "C" fn(Handle, *const u16, *mut Handle, *mut DrsApplication) -> NvStatus;
 type FnSetSetting = unsafe extern "C" fn(Handle, Handle, *mut DrsSetting) -> NvStatus;
 type FnGetSetting = unsafe extern "C" fn(Handle, Handle, u32, *mut DrsSetting) -> NvStatus;
 type FnDeleteSetting = unsafe extern "C" fn(Handle, Handle, u32) -> NvStatus;
@@ -165,7 +166,8 @@ fn load() -> Result<Api, String> {
         if module.is_null() {
             return Err("NVIDIA driver (nvapi64.dll) not found".into());
         }
-        let query = GetProcAddress(module, c"nvapi_QueryInterface".as_ptr() as *const u8).ok_or("nvapi_QueryInterface missing")?;
+        let query = GetProcAddress(module, c"nvapi_QueryInterface".as_ptr() as *const u8)
+            .ok_or("nvapi_QueryInterface missing")?;
         let query: FnQuery = std::mem::transmute(query);
         macro_rules! get {
             ($id:expr, $t:ty) => {{
@@ -189,7 +191,11 @@ fn load() -> Result<Api, String> {
         let init: FnVoid = get!(ID_INITIALIZE, FnVoid);
         let st = init();
         if st != NVAPI_OK {
-            return Err(if st == NVAPI_NVIDIA_DEVICE_NOT_FOUND { "No NVIDIA GPU driving a display".into() } else { format!("NvAPI_Initialize failed ({st})") });
+            return Err(if st == NVAPI_NVIDIA_DEVICE_NOT_FOUND {
+                "No NVIDIA GPU driving a display".into()
+            } else {
+                format!("NvAPI_Initialize failed ({st})")
+            });
         }
         Ok(Api {
             error_message: opt!(ID_GET_ERROR_MESSAGE, FnErrMsg),
@@ -235,12 +241,17 @@ pub fn driver_version() -> Option<(String, String)> {
         return None;
     }
     let end = branch.iter().position(|&b| b == 0).unwrap_or(64);
-    Some((format!("{}.{:02}", ver / 100, ver % 100), String::from_utf8_lossy(&branch[..end]).into_owned()))
+    Some((
+        format!("{}.{:02}", ver / 100, ver % 100),
+        String::from_utf8_lossy(&branch[..end]).into_owned(),
+    ))
 }
 
 fn message(api: &Api, st: NvStatus) -> String {
     let base = match st {
-        NVAPI_INVALID_USER_PRIVILEGE => return "Administrator rights are required to change NVIDIA driver settings".into(),
+        NVAPI_INVALID_USER_PRIVILEGE => {
+            return "Administrator rights are required to change NVIDIA driver settings".into()
+        }
         NVAPI_NVIDIA_DEVICE_NOT_FOUND => return "No NVIDIA GPU driving a display".into(),
         _ => format!("NVAPI error {st}"),
     };
@@ -270,12 +281,18 @@ impl<'a> Session<'a> {
         let mut h: Handle = std::ptr::null_mut();
         let st = unsafe { (api.create_session)(&mut h) };
         if st != NVAPI_OK {
-            return Err(ExecError::new(format!("Could not open the NVIDIA settings database: {}", message(api, st))));
+            return Err(ExecError::new(format!(
+                "Could not open the NVIDIA settings database: {}",
+                message(api, st)
+            )));
         }
         let s = Session { api, h };
         let st = unsafe { (api.load_settings)(h) };
         if st != NVAPI_OK {
-            return Err(ExecError::new(format!("Could not load NVIDIA settings: {}", message(api, st))));
+            return Err(ExecError::new(format!(
+                "Could not load NVIDIA settings: {}",
+                message(api, st)
+            )));
         }
         Ok(s)
     }
@@ -299,11 +316,15 @@ impl<'a> Session<'a> {
                 let mut app_info: Box<DrsApplication> = unsafe { Box::new(std::mem::zeroed()) };
                 app_info.version = make_version::<DrsApplication>(1);
                 let name = unicode(exe);
-                let st = unsafe { (self.api.find_app)(self.h, name.as_ptr(), &mut h, &mut *app_info) };
+                let st =
+                    unsafe { (self.api.find_app)(self.h, name.as_ptr(), &mut h, &mut *app_info) };
                 match st {
                     NVAPI_OK => Ok(Some(h)),
                     NVAPI_EXECUTABLE_NOT_FOUND | NVAPI_PROFILE_NOT_FOUND => Ok(None),
-                    _ => Err(self.err(&format!("Could not look up the NVIDIA profile for {exe}"), st)),
+                    _ => Err(self.err(
+                        &format!("Could not look up the NVIDIA profile for {exe}"),
+                        st,
+                    )),
                 }
             }
         }
@@ -333,7 +354,10 @@ impl<'a> Session<'a> {
         a.user_friendly_name = unicode(exe);
         let st = unsafe { (self.api.create_app)(self.h, h, &mut *a) };
         if st != NVAPI_OK {
-            return Err(self.err(&format!("Could not add {exe} to NVIDIA profile \"{name}\""), st));
+            return Err(self.err(
+                &format!("Could not add {exe} to NVIDIA profile \"{name}\""),
+                st,
+            ));
         }
         Ok(h)
     }
@@ -345,11 +369,17 @@ impl<'a> Session<'a> {
         match st {
             NVAPI_OK => {
                 if s.setting_type != SETTING_TYPE_DWORD {
-                    return Err(ExecError::new(format!("NVIDIA setting 0x{id:08X} is not a DWORD setting")));
+                    return Err(ExecError::new(format!(
+                        "NVIDIA setting 0x{id:08X} is not a DWORD setting"
+                    )));
                 }
                 let current = unsafe { s.current.u32_value };
-                let user = s.setting_location == SETTING_LOCATION_CURRENT && s.is_current_predefined == 0;
-                Ok(Some(NvDrsValue { user_value: user.then_some(current), effective: Some(current) }))
+                let user =
+                    s.setting_location == SETTING_LOCATION_CURRENT && s.is_current_predefined == 0;
+                Ok(Some(NvDrsValue {
+                    user_value: user.then_some(current),
+                    effective: Some(current),
+                }))
             }
             NVAPI_SETTING_NOT_FOUND => Ok(Some(NvDrsValue::default())),
             _ => Err(self.err(&format!("Could not read NVIDIA setting 0x{id:08X}"), st)),
@@ -381,7 +411,10 @@ pub fn get(app: Option<&str>, id: u32) -> ExecResult<Option<NvDrsValue>> {
         // No profile for the app yet: the global value applies.
         None => {
             let g = s.profile(None)?.expect("global profile");
-            Ok(Some(NvDrsValue { user_value: None, effective: s.get(g, id)?.and_then(|v| v.effective) }))
+            Ok(Some(NvDrsValue {
+                user_value: None,
+                effective: s.get(g, id)?.and_then(|v| v.effective),
+            }))
         }
     })?
     .flatten())
@@ -404,19 +437,31 @@ pub fn set(app: Option<&str>, id: u32, value: u32) -> ExecResult<()> {
         }
         s.save()
     })?;
-    r.ok_or_else(|| ExecError::new(unavailable_reason().unwrap_or_else(|| "NVIDIA driver settings are not available".into())))
+    r.ok_or_else(|| {
+        ExecError::new(
+            unavailable_reason()
+                .unwrap_or_else(|| "NVIDIA driver settings are not available".into()),
+        )
+    })
 }
 
 pub fn delete(app: Option<&str>, id: u32) -> ExecResult<()> {
     let r = with_session(|s| {
-        let Some(p) = s.profile(app)? else { return Ok(()) };
+        let Some(p) = s.profile(app)? else {
+            return Ok(());
+        };
         let code = unsafe { (s.api.delete_setting)(s.h, p, id) };
         if code != NVAPI_OK && code != NVAPI_SETTING_NOT_FOUND {
             return Err(s.err(&format!("Could not reset NVIDIA setting 0x{id:08X}"), code));
         }
         s.save()
     })?;
-    r.ok_or_else(|| ExecError::new(unavailable_reason().unwrap_or_else(|| "NVIDIA driver settings are not available".into())))
+    r.ok_or_else(|| {
+        ExecError::new(
+            unavailable_reason()
+                .unwrap_or_else(|| "NVIDIA driver settings are not available".into()),
+        )
+    })
 }
 
 #[cfg(test)]
@@ -439,7 +484,10 @@ mod tests {
     #[test]
     fn read_only_probe() {
         match get(None, crate::nvsettings::PREFERRED_PSTATE) {
-            Ok(v) => eprintln!("power management (global): {v:?}; driver {:?}", driver_version()),
+            Ok(v) => eprintln!(
+                "power management (global): {v:?}; driver {:?}",
+                driver_version()
+            ),
             Err(e) => eprintln!("nvapi read error: {}", e.full()),
         }
         for app in ["cs2.exe", "suprabbys-no-such-game.exe"] {
