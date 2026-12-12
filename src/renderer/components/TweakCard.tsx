@@ -11,6 +11,7 @@ const TAG_TONE: Record<string, string> = {
   Irreversible: 'danger',
   'Laptop caution': 'warn',
   'Potentially conflicting': 'warn',
+  'Anti-cheat caution': 'danger',
 };
 
 interface Props {
@@ -32,7 +33,7 @@ export const TweakCard = memo(function TweakCard({ tweak: t, state, simulated, b
   const detailId = `detail-${t.id}`;
 
   return (
-    <article className={`tweak${selected ? ' selected' : ''}`} aria-label={t.name}>
+    <article className={`tweak${selected ? ' selected' : ''}`} aria-label={t.name} id={`tweak-${t.id}`}>
       <div className="tweak-row">
         <label className="check-hit" title={unsupported ? state?.compatibilityReason ?? 'Not supported on this system' : 'Select'}>
           <input type="checkbox" className="check" checked={selected} disabled={unsupported} onChange={(e) => onSelect(t.id, e.target.checked)} aria-label={`Select ${t.name}`} />

@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react';
-import { Copy, Download, GitCompare, Pencil, Play, Plus, Trash2, Upload } from 'lucide-react';
+import { Copy, Download, Eye, GitCompare, Pencil, Play, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import type { Profile } from '../../backend/api';
 import { findConflicts } from '../../engine/conflicts';
 import { api } from '../bridge';
@@ -16,8 +16,37 @@ type Draft = { id: string; name: string; description: string; tweakIds: string[]
 export default function ProfilesPage() {
   const { data, reload } = useAsync(() => api().listProfiles());
   const toast = useStore((s) => s.toast);
+  const settings = useStore((s) => s.settings);
+  const updateSettings = useStore((s) => s.updateSettings);
+  const refreshStates = useStore((s) => s.refreshStates);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [compare, setCompare] = useState<string[]>([]);
+  const [inspect, setInspect] = useState<string | null>(null);
+  const active = data?.find((p) => p.id === settings?.activeProfileId) ?? null;
+
+  const applyProfile = async (p: Profile) => {
+    const r = await requestApply(p.tweakIds);
+    if (r && r.results.some((x) => x.ok && !x.skipped)) await updateSettings({ activeProfileId: p.id, activeProfileBatchId: r.batchId });
+  };
+
+  const restore = async () => {
+    if (!active || !settings?.activeProfileBatchId) return;
+    const ok = await confirmDialog({
+      title: `Restore the configuration from before “${active.name}”?`,
+      confirmLabel: 'Restore Previous Configuration',
+      body: <p>Every change this profile made is rolled back from its snapshot. Settings that were already in place before the profile are left untouched.</p>,
+    });
+    if (!ok) return;
+    try {
+      const res = await api().revertBatch(settings.activeProfileBatchId);
+      const failed = res.filter((r) => !r.ok);
+      toast({ kind: failed.length ? 'error' : res.some((r) => r.simulated) ? 'sim' : 'ok', title: failed.length ? `${failed.length} change(s) could not be restored` : `Restored ${res.length} setting(s)`, body: failed[0]?.error });
+      await updateSettings({ activeProfileId: null, activeProfileBatchId: null });
+      await refreshStates();
+    } catch (e) {
+      toast({ kind: 'error', title: 'Restore failed', body: (e as Error).message });
+    }
+  };
 
   const run = async (fn: () => Promise<unknown>, okMsg?: string) => {
     try {
@@ -34,8 +63,8 @@ export default function ProfilesPage() {
   return (
     <>
       <PageHead
-        title="Profiles"
-        description="Combine tweaks into reusable profiles. Built-in profiles are read-only starting points — duplicate one to customize it."
+        title="Gaming Profiles"
+        description="Each profile combines Windows and GPU settings. Inspect exactly what changes before applying; the previous configuration is snapshotted and can be restored in one step. Profiles change settings — they do not promise a specific FPS gain."
         actions={
           <>
             <button className="btn" onClick={() => void run(() => api().importProfile(), 'Profile imported')}>
@@ -48,21 +77,38 @@ export default function ProfilesPage() {
         }
       />
 
+      {active ? (
+        <div className="banner info">
+          <Play size={14} aria-hidden="true" />
+          <span>
+            <strong>{active.name}</strong> is the active profile.
+          </span>
+          {settings?.activeProfileBatchId ? (
+            <button className="btn sm" onClick={() => void restore()}>
+              <RotateCcw size={13} aria-hidden="true" /> Restore Previous Configuration
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {compare.length === 2 && data ? <CompareView a={data.find((p) => p.id === compare[0])!} b={data.find((p) => p.id === compare[1])!} onClose={() => setCompare([])} /> : null}
 
       <div className="grid c3">
         {(data ?? []).map((p) => (
-          <article key={p.id} className="card profile-card">
+          <article key={p.id} aria-label={p.name} id={`profile-${p.id}`} className={`card profile-card${active?.id === p.id ? ' active' : ''}`}>
             <h3>
               <ProfileIcon p={p} />
               <span className="truncate">{p.name}</span>
-              {p.builtin ? <span className="badge outline">Built-in</span> : null}
+              {active?.id === p.id ? <span className="badge accent">Active</span> : p.builtin ? <span className="badge outline">Built-in</span> : null}
             </h3>
             <p>{p.description || <span className="faint">No description.</span>}</p>
-            <span className="small faint num">{p.tweakIds.length} tweaks</span>
+            <ProfileSummary p={p} />
             <div className="row wrap" style={{ marginTop: 4 }}>
-              <button className="btn sm primary" onClick={() => void requestApply(p.tweakIds)}>
+              <button className="btn sm primary" onClick={() => void applyProfile(p)}>
                 <Play size={12} aria-hidden="true" /> Apply
+              </button>
+              <button className="btn sm" aria-expanded={inspect === p.id} onClick={() => setInspect(inspect === p.id ? null : p.id)}>
+                <Eye size={12} aria-hidden="true" /> Inspect
               </button>
               {p.builtin ? (
                 <button className="btn sm" onClick={() => setDraft({ id: `custom-${Date.now().toString(36)}`, name: `${p.name} (copy)`, description: p.description, tweakIds: [...p.tweakIds] })}>
@@ -96,6 +142,8 @@ export default function ProfilesPage() {
         ))}
       </div>
 
+      {inspect && data?.find((p) => p.id === inspect) ? <ProfileInspect p={data.find((p) => p.id === inspect)!} onClose={() => setInspect(null)} /> : null}
+
       {draft ? (
         <ProfileEditor
           draft={draft}
@@ -109,6 +157,68 @@ export default function ProfilesPage() {
         />
       ) : null}
     </>
+  );
+}
+
+const isGpu = (id: string) => TWEAK_MAP.get(id)?.category === 'gpu';
+
+function ProfileSummary({ p }: { p: Profile }) {
+  const states = useStore((s) => s.states);
+  const gpu = p.tweakIds.filter(isGpu).length;
+  const unsupported = p.tweakIds.filter((id) => states[id]?.status === 'Unsupported').length;
+  const applied = p.tweakIds.filter((id) => states[id]?.status === 'Applied').length;
+  return (
+    <span className="small faint num">
+      {p.tweakIds.length - gpu} Windows · {gpu} GPU · {applied} already applied{unsupported ? ` · ${unsupported} not supported here` : ''}
+    </span>
+  );
+}
+
+function ProfileInspect({ p, onClose }: { p: Profile; onClose(): void }) {
+  const states = useStore((s) => s.states);
+  const simulated = useStore((s) => s.settings?.mode !== 'live');
+  const groups: [string, string[]][] = [
+    ['Windows', p.tweakIds.filter((id) => !isGpu(id) && states[id]?.status !== 'Unsupported')],
+    ['GPU', p.tweakIds.filter((id) => isGpu(id) && states[id]?.status !== 'Unsupported')],
+    ['Skipped on this PC (unsupported)', p.tweakIds.filter((id) => states[id]?.status === 'Unsupported')],
+  ];
+  return (
+    <section className="card" style={{ marginTop: 16 }} aria-labelledby="inspect-head" ref={(el) => el?.scrollIntoView({ block: "nearest", behavior: "smooth" })}>
+      <div className="card-head">
+        <Eye size={14} aria-hidden="true" color="var(--accent)" />
+        <h2 id="inspect-head">{p.name} — what changes</h2>
+        <div className="right">
+          <button className="btn ghost sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+      <div className="card-body grid c3">
+        {groups.map(([label, ids]) => (
+          <div key={label}>
+            <div className="small muted" style={{ marginBottom: 6 }}>
+              {label} <span className="num">({ids.length})</span>
+            </div>
+            {ids.length ? (
+              <ul className="inspect-list">
+                {ids.map((id) => {
+                  const t = TWEAK_MAP.get(id);
+                  const st = states[id]?.status;
+                  return (
+                    <li key={id}>
+                      <span className="truncate">{t?.name ?? id}</span>
+                      <span className={`small ${st === 'Applied' ? 'ok-text' : 'faint'}`}>{st === 'Applied' ? (simulated ? 'Simulated' : 'Already set') : st === 'Unsupported' ? states[id]?.compatibilityReason ?? 'Unsupported' : (t?.risk ?? '') + ' risk'}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div className="small faint">None</div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

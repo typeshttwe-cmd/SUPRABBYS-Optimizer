@@ -9,6 +9,10 @@ import { TweakCard } from './TweakCard';
 import { EmptyState } from './ui';
 
 type StatusFilter = 'all' | 'applied' | 'not-applied' | 'unsupported';
+type SortKey = 'default' | 'name' | 'impact' | 'risk' | 'status';
+const IMPACT_RANK: Record<string, number> = { 'Very High': 0, High: 1, Medium: 2, Low: 3, Experimental: 4 };
+const RISK_RANK: Record<string, number> = { Low: 0, Moderate: 1, High: 2 };
+const STATUS_RANK: Record<string, number> = { Partial: 0, 'Not Applied': 1, Failed: 2, Unknown: 3, Applied: 4, Unsupported: 5 };
 const TAG_FILTERS: TweakTag[] = ['Recommended', 'Gaming', 'Latency', 'Privacy', 'Hardware-specific', 'Experimental', 'Advanced'];
 
 export function TweakList({ tweaks, groupBy = 'subcategory' }: { tweaks: TweakDefinition[]; groupBy?: 'subcategory' | 'none' }) {
@@ -20,6 +24,7 @@ export function TweakList({ tweaks, groupBy = 'subcategory' }: { tweaks: TweakDe
   const [status, setStatus] = useState<StatusFilter>('all');
   const [tags, setTags] = useState<Set<TweakTag>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [sort, setSort] = useState<SortKey>('default');
 
   const filtered = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
@@ -34,12 +39,23 @@ export function TweakList({ tweaks, groupBy = 'subcategory' }: { tweaks: TweakDe
     });
   }, [tweaks, deferredQuery, tags, status, states]);
 
+  const sorted = useMemo(() => {
+    if (sort === 'default') return filtered;
+    const key = (t: TweakDefinition): number | string =>
+      sort === 'name' ? t.name.toLowerCase() : sort === 'impact' ? IMPACT_RANK[t.impact]! : sort === 'risk' ? RISK_RANK[t.risk]! : (STATUS_RANK[states[t.id]?.status ?? 'Unknown'] ?? 3);
+    return [...filtered].sort((a, b) => {
+      const ka = key(a);
+      const kb = key(b);
+      return ka < kb ? -1 : ka > kb ? 1 : a.name.localeCompare(b.name);
+    });
+  }, [filtered, sort, states]);
+
   const groups = useMemo(() => {
-    if (groupBy === 'none') return [['', filtered] as const];
+    if (groupBy === 'none' || sort !== 'default') return [['', sorted] as const];
     const m = new Map<string, TweakDefinition[]>();
-    for (const t of filtered) m.set(t.subcategory, [...(m.get(t.subcategory) ?? []), t]);
+    for (const t of sorted) m.set(t.subcategory, [...(m.get(t.subcategory) ?? []), t]);
     return [...m.entries()];
-  }, [filtered, groupBy]);
+  }, [sorted, groupBy, sort]);
 
   const counts = useMemo(() => {
     let applied = 0;
@@ -97,6 +113,13 @@ export function TweakList({ tweaks, groupBy = 'subcategory' }: { tweaks: TweakDe
           <option value="applied">Applied ({counts.applied})</option>
           <option value="not-applied">Not applied</option>
           <option value="unsupported">Unsupported ({counts.unsupported})</option>
+        </select>
+        <select className="select" aria-label="Sort tweaks" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+          <option value="default">Sort: Grouped</option>
+          <option value="name">Sort: Name</option>
+          <option value="impact">Sort: Impact</option>
+          <option value="risk">Sort: Risk</option>
+          <option value="status">Sort: Status</option>
         </select>
         {TAG_FILTERS.map((tag) => (
           <button key={tag} className="chip" aria-pressed={tags.has(tag)} onClick={() => toggleTag(tag)}>

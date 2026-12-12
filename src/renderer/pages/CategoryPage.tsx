@@ -4,22 +4,20 @@ import type { Category, ServiceStartType } from '../../engine/types';
 import type { ServiceInfo } from '../../engine/executor';
 import { api } from '../bridge';
 import { useAsync } from '../hooks';
-import { navById, type RouteId } from '../nav';
 import { guardedManual } from '../manual';
 import { TWEAKS } from '../tweak-data';
 import { TweakList } from '../components/TweakList';
 import { confirmDialog } from '../components/confirm';
-import { EmptyState, PageHead } from '../components/ui';
+import { EmptyState } from '../components/ui';
 
+/** Tweak list for one category (embedded in a section page). */
 export default function CategoryPage({ category }: { category: Category }) {
-  const nav = navById(category as RouteId);
   const tweaks = useMemo(() => TWEAKS.filter((t) => t.category === category), [category]);
   const [tab, setTab] = useState<'tweaks' | 'manager'>('tweaks');
   const hasManager = category === 'services';
 
   return (
     <>
-      <PageHead title={nav.label} description={nav.description} />
       {category === 'power' ? <PowerPlans /> : null}
       {hasManager ? (
         <div className="tabs" role="tablist">
@@ -39,7 +37,7 @@ export default function CategoryPage({ category }: { category: Category }) {
 const START_TYPES: ServiceStartType[] = ['Automatic', 'AutomaticDelayed', 'Manual', 'Disabled'];
 const CRITICAL = new Set(['rpcss', 'rpceptmapper', 'dcomlaunch', 'lsm', 'winmgmt', 'eventlog', 'audiosrv', 'audioendpointbuilder', 'dhcp', 'dnscache', 'nsi', 'bfe', 'mpssvc', 'cryptsvc', 'samss', 'schedule', 'profsvc', 'power', 'plugplay', 'brokerinfrastructure', 'staterepository', 'coremessagingregistrar', 'systemeventsbroker', 'usermanager', 'gpsvc', 'trustedinstaller', 'wudfsvc']);
 
-function ServiceManager() {
+export function ServiceManager() {
   const { data, loading, error, reload } = useAsync(() => api().listServices());
   const [q, setQ] = useState('');
   const dq = useDeferredValue(q.toLowerCase());

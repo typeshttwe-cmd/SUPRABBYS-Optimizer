@@ -71,6 +71,10 @@ export interface Settings {
   presentMonPath: string;
   reduceMotion: boolean;
   monitorOnDashboard: boolean;
+  /** Gaming profile last applied with SUPRABBYS (null = none). */
+  activeProfileId?: string | null;
+  /** Batch that applied the active profile — reverting it restores the previous configuration. */
+  activeProfileBatchId?: string | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {

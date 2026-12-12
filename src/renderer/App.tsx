@@ -6,17 +6,14 @@ import { Toasts } from './components/ui';
 import { navById, type RouteId } from './nav';
 import { useStore } from './store';
 import Dashboard from './pages/Dashboard';
-import CategoryPage from './pages/CategoryPage';
 
-const PAGES: Partial<Record<RouteId, LazyExoticComponent<ComponentType>>> = {
-  quick: lazy(() => import('./pages/QuickOptimize')),
-  startup: lazy(() => import('./pages/StartupPage')),
-  registry: lazy(() => import('./pages/RegistryPage')),
-  bcd: lazy(() => import('./pages/BcdPage')),
-  diagnostics: lazy(() => import('./pages/DiagnosticsPage')),
-  benchmark: lazy(() => import('./pages/BenchmarkPage')),
+const PAGES: Record<Exclude<RouteId, 'dashboard'>, LazyExoticComponent<ComponentType>> = {
+  tweaks: lazy(() => import('./pages/WindowsTweaksPage')),
+  gpu: lazy(() => import('./pages/GpuPage')),
+  cpuram: lazy(() => import('./pages/CpuRamPage')),
   profiles: lazy(() => import('./pages/ProfilesPage')),
-  history: lazy(() => import('./pages/HistoryPage')),
+  network: lazy(() => import('./pages/NetworkPage')),
+  tools: lazy(() => import('./pages/ToolsPage')),
   settings: lazy(() => import('./pages/SettingsPage')),
 };
 
@@ -34,7 +31,7 @@ function ModeBanner() {
         </span>
       ) : (
         <span>
-          <strong>Simulation mode.</strong> SUPRABBYS reads your real configuration but writes nothing — every change is held in memory and shown as “Simulated”.
+          <strong>Simulation mode.</strong> SUPRABBYS reads your real configuration but writes nothing — changes are held in memory and marked “Simulated”.
         </span>
       )}
       {!status.preview ? (
@@ -46,10 +43,39 @@ function ModeBanner() {
   );
 }
 
+/** After a Spotlight jump, scroll the target into view and highlight it briefly. */
+function useFocusTarget() {
+  const focusId = useStore((s) => s.focusId);
+  const route = useStore((s) => s.route);
+  const sub = useStore((s) => s.sub);
+  useEffect(() => {
+    if (!focusId) return;
+    let tries = 0;
+    let timer = 0;
+    const find = () => {
+      // NVIDIA rows only exist when NVAPI loaded; fall back to the panel itself.
+      const el = document.getElementById(focusId) ?? (tries > 12 && focusId.startsWith('nv-') ? document.getElementById('nv-settings') : null);
+      if (el) {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        el.classList.remove('flash');
+        void el.offsetWidth;
+        el.classList.add('flash');
+        useStore.setState({ focusId: null });
+        return;
+      }
+      if (++tries < 40) timer = window.setTimeout(find, 75);
+    };
+    find();
+    return () => window.clearTimeout(timer);
+  }, [focusId, route, sub]);
+}
+
 export default function App() {
   const route = useStore((s) => s.route);
+  const sub = useStore((s) => s.sub);
   const accent = useStore((s) => s.settings?.accent);
   const reduceMotion = useStore((s) => s.settings?.reduceMotion);
+  useFocusTarget();
 
   useEffect(() => {
     document.documentElement.dataset.accent = accent ?? 'blue';
@@ -60,14 +86,7 @@ export default function App() {
     document.title = `${navById(route).label} · SUPRABBYS`;
   }, [route]);
 
-  const nav = navById(route);
-  const Lazy = PAGES[route];
-  let page;
-  if (route === 'dashboard') page = <Dashboard />;
-  else if (nav.category) page = <CategoryPage key={route} category={nav.category} />;
-  else if (Lazy) page = <Lazy />;
-  else page = <Dashboard />;
-
+  const Page = route === 'dashboard' ? null : PAGES[route];
   return (
     <div className="app">
       <a href="#main" className="skip-link">
@@ -76,9 +95,9 @@ export default function App() {
       <Titlebar />
       <Sidebar />
       <main className="main" id="main" tabIndex={-1}>
-        <div className="page" key={route}>
+        <div className="page" key={`${route}/${sub ?? ''}`}>
           <ModeBanner />
-          <Suspense fallback={<div className="skeleton" style={{ height: 240 }} />}>{page}</Suspense>
+          <Suspense fallback={<div className="skeleton" style={{ height: 240 }} />}>{Page ? <Page /> : <Dashboard />}</Suspense>
         </div>
       </main>
       <CommandPalette />

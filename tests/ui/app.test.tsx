@@ -10,7 +10,7 @@ import type { SuprabbysApi } from '../../src/backend/api';
 import { createPreviewBackend } from '../../src/renderer/preview/preview-backend';
 import { setApiForTests } from '../../src/renderer/bridge';
 import { useStore } from '../../src/renderer/store';
-import { ALL_NAV } from '../../src/renderer/nav';
+import { NAV } from '../../src/renderer/nav';
 import App from '../../src/renderer/App';
 
 let backend: SuprabbysApi;
@@ -28,28 +28,35 @@ beforeAll(async () => {
 
 afterEach(() => cleanup());
 
-const go = (route: string) => act(() => useStore.getState().navigate(route as never));
+const go = (route: string, sub?: string) => act(() => useStore.getState().navigate(route as never, sub ?? null));
 
 describe('App shell', () => {
-  it('renders all 24 sections in the sidebar', () => {
+  it('renders the 8 sections in the sidebar', () => {
     render(<App />);
-    expect(ALL_NAV).toHaveLength(24);
+    expect(NAV.map((n) => n.label)).toEqual(['Dashboard', 'Windows Tweaks', 'GPU', 'CPU & RAM', 'Gaming Profiles', 'Network', 'Tools', 'Settings']);
     const nav = screen.getByRole('navigation', { name: 'Sections' });
-    for (const item of ALL_NAV) expect(within(nav).getByRole('link', { name: new RegExp(`^${item.label.replace(/[&]/g, '\\$&')}`) })).toBeInTheDocument();
+    for (const item of NAV) expect(within(nav).getByRole('link', { name: new RegExp(`^${item.label.replace(/[&]/g, '\\$&')}`) })).toBeInTheDocument();
   });
 
-  it('filters the sidebar', () => {
+  it('opens Spotlight with Ctrl+K, finds a tweak despite a typo and navigates to it', async () => {
     render(<App />);
-    fireEvent.change(screen.getByLabelText('Filter sections'), { target: { value: 'latency' } });
-    const nav = screen.getByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: /Input Latency/ })).toBeInTheDocument();
-    expect(within(nav).queryByRole('link', { name: /^Storage/ })).toBeNull();
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const box = await screen.findByRole('combobox', { name: /Search/ });
+    fireEvent.change(box, { target: { value: 'hags enabel' } });
+    const opt = await screen.findByRole('option', { name: /Enable Hardware-accelerated GPU scheduling/ });
+    expect(opt).toBeInTheDocument();
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(box).toHaveValue('');
+    fireEvent.change(box, { target: { value: 'hags enabel' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Enable Hardware-accelerated GPU scheduling/ }));
+    await waitFor(() => expect(useStore.getState().route).toBe('gpu'));
+    expect(screen.queryByRole('combobox', { name: /Search/ })).toBeNull();
   });
 
   it('shows the preview/simulation banner and never claims live changes', () => {
     render(<App />);
     expect(screen.getByText(/Preview with demo data/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Preview · demo data/ })).toBeInTheDocument();
+    expect(screen.getByTitle(/Execution mode/)).toHaveTextContent('Preview');
     expect(screen.queryByText(/Live mode/)).toBeNull();
   });
 });
@@ -100,7 +107,7 @@ describe('Tweak pages', () => {
 
   it('requires confirmation before a multi-tweak batch and applies nothing on cancel', async () => {
     render(<App />);
-    go('windows');
+    go('tweaks', 'windows');
     fireEvent.click(await screen.findByRole('button', { name: /Select Recommended/ }));
     const before = (await backend.getHistory()).length;
     fireEvent.click(screen.getByRole('button', { name: /Simulate Selected/ }));
@@ -113,13 +120,16 @@ describe('Tweak pages', () => {
 });
 
 describe('Pages', () => {
-  it('Quick Optimize shows a change plan for the selected profile', async () => {
+  it('Gaming Profiles inspects a profile, separating Windows, GPU and unsupported changes', async () => {
     render(<App />);
-    go('quick');
-    expect(await screen.findByText(/change plan/, {}, { timeout: 5000 })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Competitive Gaming/ }));
-    expect(await screen.findByText(/Competitive Gaming — change plan/)).toBeInTheDocument();
-    expect(screen.getByText(/does not promise FPS gains/)).toBeInTheDocument();
+    go('profiles');
+    const card = await screen.findByRole('article', { name: /Competitive Gaming/ });
+    expect(within(card).getByText(/Windows · \d+ GPU/)).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: /Inspect/ }));
+    const panel = await screen.findByRole('region', { name: /Competitive Gaming — what changes/ });
+    expect(within(panel).getByText(/^Windows/)).toBeInTheDocument();
+    expect(within(panel).getByText(/^GPU/)).toBeInTheDocument();
+    expect(screen.getByText(/do not promise a specific FPS gain/)).toBeInTheDocument();
   });
 
   it('Settings disables live mode in the preview', async () => {
@@ -132,20 +142,21 @@ describe('Pages', () => {
   it('History lists applied records and Startup Manager lists entries', async () => {
     await backend.apply(['gaming.game-mode-on']).catch(() => undefined);
     render(<App />);
-    go('history');
+    go('tools', 'history');
     expect(await screen.findByRole('heading', { name: 'History' })).toBeInTheDocument();
     cleanup();
     render(<App />);
-    go('startup');
+    go('tools', 'startup');
     expect(await screen.findByText('Sign-in programs', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(await screen.findAllByRole('switch')).not.toHaveLength(0);
   });
 
   it('renders every route without crashing', async () => {
-    for (const item of ALL_NAV) {
+    for (const item of NAV) {
       render(<App />);
       go(item.id);
-      expect(await screen.findByRole('heading', { level: 1, name: item.label }, { timeout: 5000 })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { level: 1 }, { timeout: 5000 })).toBeInTheDocument();
+      expect(useStore.getState().route).toBe(item.id);
       cleanup();
     }
   }, 30000);
