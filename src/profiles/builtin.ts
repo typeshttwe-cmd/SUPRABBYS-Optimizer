@@ -30,6 +30,10 @@ const BASE_GAMING = [
   'advanced.defender-low-cpu-priority',
 ];
 
+/** NVIDIA driver settings (skipped automatically on other GPUs). */
+const NV_PERF = ['gpu.nv-power-prefer-max', 'gpu.nv-shader-cache-on'];
+const NV_LATENCY = [...NV_PERF, 'gpu.nv-low-latency-on'];
+
 const POWER_PERF = ['power.high-performance-plan', 'cpu.disable-power-throttling', 'cpu.unpark-cores', 'cpu.boost-mode-aggressive', 'cpu.epp-performance', 'usb.selective-suspend-off'];
 
 const BACKGROUND_QUIET = [
@@ -80,6 +84,7 @@ export const BUILTIN_PROFILES: Profile[] = [
       'boot.remove-useplatformclock',
       'boot.remove-cpu-memory-limits',
       'advanced.defender-scan-cpu-limit',
+      'gpu.nv-shader-cache-on',
       ...BACKGROUND_QUIET,
     ],
   },
@@ -90,7 +95,7 @@ export const BUILTIN_PROFILES: Profile[] = [
     builtin: true,
     createdAt: T,
     icon: 'gauge',
-    tweakIds: [...BASE_GAMING, ...POWER_PERF, ...BACKGROUND_QUIET, 'services.disable-sysmain', 'ram.disable-fault-tolerant-heap'],
+    tweakIds: [...BASE_GAMING, ...POWER_PERF, ...NV_PERF, ...BACKGROUND_QUIET, 'services.disable-sysmain', 'ram.disable-fault-tolerant-heap'],
   },
   {
     id: 'builtin.min-latency',
@@ -99,7 +104,7 @@ export const BUILTIN_PROFILES: Profile[] = [
     builtin: true,
     createdAt: T,
     icon: 'mouse-pointer',
-    tweakIds: [...BASE_GAMING, ...POWER_PERF, ...LATENCY, 'network.adapter-interrupt-moderation-off', 'network.tcp-ack-frequency'],
+    tweakIds: [...BASE_GAMING, ...POWER_PERF, ...NV_LATENCY, ...LATENCY, 'network.adapter-interrupt-moderation-off', 'network.tcp-ack-frequency'],
   },
   {
     id: 'builtin.competitive',
@@ -108,7 +113,7 @@ export const BUILTIN_PROFILES: Profile[] = [
     builtin: true,
     createdAt: T,
     icon: 'crosshair',
-    tweakIds: [...BASE_GAMING, ...POWER_PERF, ...LATENCY, ...BACKGROUND_QUIET, 'windows.disable-background-apps', 'services.disable-sysmain', 'power.wifi-max-performance', 'power.disk-never-sleep'],
+    tweakIds: [...BASE_GAMING, ...POWER_PERF, ...NV_LATENCY, ...LATENCY, ...BACKGROUND_QUIET, 'windows.disable-background-apps', 'services.disable-sysmain', 'power.wifi-max-performance', 'power.disk-never-sleep'],
   },
   {
     id: 'builtin.responsiveness',

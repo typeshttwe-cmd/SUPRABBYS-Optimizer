@@ -12,7 +12,7 @@ Read this before writing any `TweakAction`. Every fact here is one the engine re
 - Paths in the code are written `HKLM\...` / `HKCU\...` (reg.exe style). `parseRegQuery` expects reg.exe output: 4-space separators, `(Default)` for the unnamed value.
 - **Policies beat preferences.** `HKLM\SOFTWARE\Policies\...` overrides user-level settings and is what Group Policy writes. Prefer the documented policy value when one exists (e.g. `AllowTelemetry`, `DisableWindowsConsumerFeatures`), and cite the ADMX/CSP reference in `references`.
 - HKLM writes need elevation; HKCU writes do not. HKCU applies to the *current* user only — say so in the description.
-- Some values are read once at boot (`Session Manager\Memory Management`, `PriorityControl`) → `restart: 'Required'`. Explorer reads most `Explorer\Advanced` values at start → `restart: 'Sign out'` or explain an Explorer restart.
+- Some values are read once at boot (`Session Manager\Memory Management`, `PriorityControl`) → `restart: 'Required'`. Explorer reads most `Explorer\Advanced` values at start → `restart: 'Recommended'` and say in the description that signing out or restarting Explorer is enough.
 - A value that does not exist means "Windows default". Model that with `defaultValue: null` so rollback without a snapshot deletes the value instead of inventing one.
 - Per-device keys (`Control\Class\{guid}\000N`, `Enum\PCI\...\Device Parameters`) must be enumerated by a PowerShell action, never hard-coded.
 

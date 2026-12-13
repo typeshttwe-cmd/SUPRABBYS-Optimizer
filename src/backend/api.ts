@@ -13,6 +13,46 @@ import type { SystemProfile } from '../engine/compat';
 
 export type ExecutionMode = 'live' | 'simulation';
 
+/** One NVIDIA driver setting exposed by SUPRABBYS (ids/values from NvApiDriverSettings.h). */
+export interface NvidiaSettingInfo {
+  id: number;
+  name: string;
+  key: string;
+  default: number;
+  values: { value: number; label: string }[];
+  help: string;
+  range: [number, number] | null;
+  /** Value set by the user in the global profile (null = not set). */
+  userValue?: number | null;
+  effective?: number;
+  effectiveLabel?: string;
+  error?: string;
+}
+
+export interface NvmlGpuInfo {
+  index: number;
+  name: string;
+  vramTotalMb: number | null;
+  maxCoreClockMhz: number | null;
+  maxMemClockMhz: number | null;
+  powerLimitW: number | null;
+  pcieGen: number | null;
+  pcieWidth: number | null;
+  pcieMaxGen: number | null;
+  pcieMaxWidth: number | null;
+  bar1TotalMb: number | null;
+}
+
+export interface GpuDetails {
+  adapters: HardwareInfo['gpus'] | null;
+  nvml: { available: boolean; driverVersion: string | null; gpus: NvmlGpuInfo[] };
+  nvapi: { available: boolean; reason: string | null; driver: { version: string; branch: string } | null };
+  hags: { value: number | null; enabled: boolean | null; label: string; restartRequired: boolean };
+  resizableBar: { enabled: boolean; bar1MB: number; source: string } | null;
+  nvidiaSettings: NvidiaSettingInfo[];
+  simulated: boolean;
+}
+
 export interface AppStatus {
   mode: ExecutionMode;
   /** True when running in the browser preview with demo data (no Windows access at all). */
@@ -31,6 +71,10 @@ export interface Settings {
   presentMonPath: string;
   reduceMotion: boolean;
   monitorOnDashboard: boolean;
+  /** Gaming profile last applied with SUPRABBYS (null = none). */
+  activeProfileId?: string | null;
+  /** Batch that applied the active profile — reverting it restores the previous configuration. */
+  activeProfileBatchId?: string | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -119,6 +163,11 @@ export interface SuprabbysApi {
   stopMonitor(): Promise<void>;
   getMonitorHistory(): Promise<MonitorSample[]>;
   onMonitorSample(cb: (s: MonitorSample) => void): () => void;
+
+  // GPU
+  getGpuDetails(): Promise<GpuDetails>;
+  /** Change one NVIDIA driver setting (global, or the profile of `app`); snapshotted and revertible. */
+  setNvidiaSetting(settingId: number, value: number, app?: string | null): Promise<ApplyResult>;
 
   // managers (every change is snapshotted and revertible from History)
   listServices(): Promise<ServiceInfo[]>;

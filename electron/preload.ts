@@ -11,6 +11,7 @@ const METHODS = [
   'listServices', 'setServiceStart', 'listStartup', 'setStartupEnabled', 'registryList', 'registrySet', 'registryDelete', 'bcdRead', 'bcdSet',
   'listPowerPlans', 'setActivePowerPlan', 'createRestorePoint', 'listProfiles', 'saveProfile', 'deleteProfile', 'exportProfile', 'importProfile',
   'listBenchmarks', 'importBenchmarkCsv', 'runPresentMon', 'runMicroBenchmark', 'deleteBenchmark', 'compareBenchmarks', 'exportBenchmarkReport', 'exportDiagnostics',
+  'getGpuDetails', 'setNvidiaSetting',
 ] as const;
 
 const subscribe = (channel: string) => (cb: (payload: unknown) => void) => {

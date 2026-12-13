@@ -1,7 +1,7 @@
 {
   "name": "suprabbys",
   "productName": "SUPRABBYS",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "SUPRABBYS — Windows optimization suite with a reversible, verifiable tweak engine.",
   "private": true,
   "main": "dist/main/main.cjs",
@@ -17,6 +17,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "validate:tweaks": "vitest run tests/tweaks",
+    "export:data": "esbuild scripts/export-data.ts --bundle --platform=node --format=esm --outfile=scripts/.export-data.tmp.mjs --log-level=warning && node scripts/.export-data.tmp.mjs",
     "dist": "npm run build && electron-builder --win"
   },
   "build": {
@@ -48,12 +49,14 @@
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@tauri-apps/api": "^2.13.0",
     "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",

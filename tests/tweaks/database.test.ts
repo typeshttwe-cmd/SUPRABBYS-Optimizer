@@ -4,6 +4,7 @@
  * contain dangerous or fabricated content.
  */
 import { TWEAKS } from '../../src/tweaks';
+import { BUILTIN_PROFILES } from '../../src/profiles/builtin';
 import { findConflicts } from '../../src/engine/conflicts';
 import type { TweakAction } from '../../src/engine/types';
 
@@ -126,6 +127,7 @@ describe('tweak database', () => {
       : a.kind === 'powercfg' ? `pwr:${a.subgroup}/${a.setting}`.toLowerCase()
       : a.kind === 'scheduledTask' ? `task:${a.task}`.toLowerCase()
       : a.kind === 'appx' ? `appx:${a.package}`.toLowerCase()
+      : a.kind === 'nvidiaDrs' ? `nv:${a.app ?? 'global'}/${a.settingId}`.toLowerCase()
       : `ps:${a.detect.replace(/\s+/g, ' ').trim()}`;
     const owners = new Map<string, string[]>();
     for (const t of TWEAKS) for (const a of t.actions) owners.set(key(a), [...new Set([...(owners.get(key(a)) ?? []), t.id])]);
@@ -142,5 +144,25 @@ describe('tweak database', () => {
   it('covers every category', () => {
     const cats = new Set(TWEAKS.map((t) => t.category));
     for (const c of ['cpu', 'gpu', 'ram', 'gaming', 'latency', 'network', 'windows', 'services', 'debloat', 'storage', 'boot', 'usb', 'power', 'advanced']) expect(cats.has(c as never), c).toBe(true);
+  });
+});
+
+describe('anti-cheat / platform security', () => {
+  const SECURITY = /hvci|memory integrity|virtualization-based|hypervisorlaunchtype|spectre|meltdown|secure boot|\btpm\b/i;
+  it('tweaks touching VBS/HVCI/hypervisor/mitigations are tagged "Anti-cheat caution" and carry a warning', () => {
+    for (const t of TWEAKS) {
+      const touches = t.actions.some((a) => SECURITY.test(JSON.stringify(a))) || /memory integrity|hypervisor|spectre/i.test(t.name);
+      if (touches && !/^gpu\./.test(t.id)) {
+        expect(t.tags, t.id).toContain('Anti-cheat caution');
+        expect(t.warning, t.id).toMatch(/anti-cheat/i);
+      }
+    }
+  });
+  it('no tweak changes TPM or Secure Boot', () => {
+    for (const t of TWEAKS) for (const a of t.actions) expect(JSON.stringify(a), t.id).not.toMatch(/secureboot|\btpm\b|tpm\.msc|Clear-Tpm|Disable-Tpm/i);
+  });
+  it('built-in profiles never include anti-cheat-sensitive tweaks', () => {
+    const byId = new Map(TWEAKS.map((t) => [t.id, t]));
+    for (const p of BUILTIN_PROFILES) for (const id of p.tweakIds) expect(byId.get(id)?.tags ?? [], `${p.id}:${id}`).not.toContain('Anti-cheat caution');
   });
 });

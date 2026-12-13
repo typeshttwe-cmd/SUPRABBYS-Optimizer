@@ -143,10 +143,10 @@ export default defineTweaks([
     risk: 'High',
     restart: 'Required',
     compatibility: {},
-    tags: ['Advanced', 'Gaming', 'Requires restart'],
+    tags: ['Anti-cheat caution', 'Advanced', 'Gaming', 'Requires restart'],
     actions: [bcdSet('hypervisorlaunchtype', 'Off', 'Auto')],
     warning:
-      `Disables WSL2, Windows Sandbox, Hyper-V, Docker Desktop and all VBS security features. Some anti-cheat systems require VBS. ${BITLOCKER_WARNING}`,
+      `Disables WSL2, Windows Sandbox, Hyper-V, Docker Desktop and all VBS security features. Some anti-cheat systems require VBS: FACEIT AC and Riot Vanguard can refuse to start without Memory Integrity (HVCI), VBS or the hypervisor on Windows 11 — re-enable before playing those games. SUPRABBYS never changes TPM or Secure Boot. ${BITLOCKER_WARNING}`,
     references: [BCD_REF, 'https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity'],
   },
   {

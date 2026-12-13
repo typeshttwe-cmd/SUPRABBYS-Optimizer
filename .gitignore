@@ -10,3 +10,9 @@ coverage/
 .vite/
 Thumbs.db
 desktop.ini
+
+# Rust
+target/
+
+scripts/.export-data.tmp.mjs
+src-tauri/gen/

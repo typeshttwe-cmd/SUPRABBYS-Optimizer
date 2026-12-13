@@ -216,9 +216,9 @@ export default defineTweaks([
     risk: 'High',
     restart: 'Required',
     compatibility: {},
-    tags: ['Advanced', 'Gaming', 'Requires restart'],
+    tags: ['Anti-cheat caution', 'Advanced', 'Gaming', 'Requires restart'],
     actions: [dword(`${DEVICE_GUARD}\\Scenarios\\HypervisorEnforcedCodeIntegrity`, 'Enabled', 0, null)],
-    warning: 'Reduces kernel security. Some anti-cheat software requires Memory Integrity enabled.',
+    warning: 'Reduces kernel security. Some anti-cheat software requires Memory Integrity enabled. Anti-cheat: FACEIT AC and Riot Vanguard can require Memory Integrity (HVCI), VBS or the hypervisor on Windows 11 and may refuse to start without them — re-enable before playing those games. SUPRABBYS never changes TPM or Secure Boot.',
     references: ['https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity'],
   },
   {
@@ -235,9 +235,9 @@ export default defineTweaks([
     risk: 'High',
     restart: 'Required',
     compatibility: {},
-    tags: ['Advanced', 'Experimental', 'Requires restart'],
+    tags: ['Anti-cheat caution', 'Advanced', 'Experimental', 'Requires restart'],
     actions: [dword(MEM_MGMT, 'FeatureSettingsOverride', 3, null), dword(MEM_MGMT, 'FeatureSettingsOverrideMask', 3, null)],
-    warning: 'Significantly weakens security. Only for offline / dedicated gaming machines.',
+    warning: 'Significantly weakens security. Only for offline / dedicated gaming machines. Anti-cheat: FACEIT AC and Riot Vanguard can require Memory Integrity (HVCI), VBS or the hypervisor on Windows 11 and may refuse to start without them — re-enable before playing those games. SUPRABBYS never changes TPM or Secure Boot.',
     references: ['https://support.microsoft.com/en-us/topic/kb4073119'],
   },
 ]);

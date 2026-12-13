@@ -4,6 +4,9 @@ import './styles.css';
 import App from './App';
 import { getApi } from './bridge';
 import { useStore } from './store';
+import { isTauri } from './tauri-bridge';
+
+if (isTauri()) document.documentElement.dataset.shell = 'tauri';
 
 const root = createRoot(document.getElementById('root')!);
 

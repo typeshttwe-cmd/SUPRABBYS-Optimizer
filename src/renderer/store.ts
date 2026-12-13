@@ -3,8 +3,7 @@ import type { AppStatus, BatchResult, Settings } from '../backend/api';
 import type { HardwareInfo } from '../engine/hardware';
 import type { TweakState } from '../engine/types';
 import { api } from './bridge';
-import type { RouteId } from './nav';
-import { ALL_NAV } from './nav';
+import { parseHash, type RouteId } from './nav';
 import { TWEAKS } from './tweak-data';
 
 export interface Toast {
@@ -23,11 +22,15 @@ interface State {
   detecting: boolean;
   busy: Set<string>;
   route: RouteId;
+  /** Second-level section (tweak category, tool), or null for the default. */
+  sub: string | null;
+  /** Element to scroll to and highlight after navigation (e.g. a tweak id). */
+  focusId: string | null;
   toasts: Toast[];
   paletteOpen: boolean;
 
   init(): Promise<void>;
-  navigate(r: RouteId): void;
+  navigate(r: RouteId, sub?: string | null, focusId?: string | null): void;
   refreshStatus(): Promise<void>;
   refreshStates(ids?: string[]): Promise<void>;
   setBusy(ids: string[], on: boolean): void;
@@ -40,10 +43,7 @@ interface State {
   revertTweak(id: string): Promise<void>;
 }
 
-const routeFromHash = (): RouteId => {
-  const h = window.location.hash.replace(/^#\/?/, '') as RouteId;
-  return ALL_NAV.some((n) => n.id === h) ? h : 'dashboard';
-};
+const fromHash = () => parseHash(window.location.hash);
 
 let toastId = 0;
 const DETECT_BATCH = 24;
@@ -56,14 +56,16 @@ export const useStore = create<State>((set, get) => ({
   states: {},
   detecting: false,
   busy: new Set(),
-  route: routeFromHash(),
+  route: fromHash().route,
+  sub: fromHash().sub,
+  focusId: null,
   toasts: [],
   paletteOpen: false,
 
   async init() {
     const [status, settings] = await Promise.all([api().getStatus(), api().getSettings()]);
     set({ status, settings, ready: true });
-    window.addEventListener('hashchange', () => set({ route: routeFromHash() }));
+    window.addEventListener('hashchange', () => set(fromHash()));
     // Hardware first (compatibility depends on it), then detection.
     void api()
       .getHardware()
@@ -74,10 +76,11 @@ export const useStore = create<State>((set, get) => ({
       });
   },
 
-  navigate(r) {
-    if (window.location.hash !== `#/${r}`) window.location.hash = `/${r}`;
-    set({ route: r, paletteOpen: false });
-    document.getElementById('main')?.scrollTo({ top: 0 });
+  navigate(r, sub = null, focusId = null) {
+    const hash = `#/${r}${sub ? `/${sub}` : ''}`;
+    if (window.location.hash !== hash) window.history.pushState(null, '', hash);
+    set({ route: r, sub, focusId, paletteOpen: false });
+    if (!focusId) document.getElementById('main')?.scrollTo({ top: 0 });
   },
 
   async refreshStatus() {
