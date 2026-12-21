@@ -10,6 +10,7 @@ import type { BenchmarkRun, MetricComparison } from '../engine/benchmark';
 import type { ServiceInfo } from '../engine/executor';
 import type { ApplyResult, HistoryRecord, LogEntry, RegType, RevertResult, ServiceStartType, TweakState } from '../engine/types';
 import type { SystemProfile } from '../engine/compat';
+import type { FrameStats } from '../engine/benchmark';
 
 export type ExecutionMode = 'live' | 'simulation';
 
@@ -58,6 +59,8 @@ export interface AppStatus {
   /** True when running in the browser preview with demo data (no Windows access at all). */
   preview: boolean;
   isAdmin: boolean;
+  /** Administrator operations work without another prompt (this process or its helper is elevated). */
+  elevated: boolean;
   version: string;
   profile: SystemProfile;
   pendingRestart: boolean;
@@ -66,23 +69,24 @@ export interface AppStatus {
 export interface Settings {
   mode: ExecutionMode;
   accent: 'blue' | 'purple';
+  theme: 'system' | 'dark' | 'light';
+  /** Window backdrop. `auto` uses acrylic where Windows supports it. */
+  material: 'auto' | 'acrylic' | 'mica' | 'solid';
   createRestorePoint: boolean;
   confirmHighRisk: boolean;
-  presentMonPath: string;
+  /** Only the legacy Electron build uses PresentMon; the desktop app captures natively. */
+  presentMonPath?: string;
   reduceMotion: boolean;
   monitorOnDashboard: boolean;
-  /** Gaming profile last applied with SUPRABBYS (null = none). */
-  activeProfileId?: string | null;
-  /** Batch that applied the active profile — reverting it restores the previous configuration. */
-  activeProfileBatchId?: string | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   mode: 'simulation',
   accent: 'blue',
+  theme: 'system',
+  material: 'auto',
   createRestorePoint: true,
   confirmHighRisk: true,
-  presentMonPath: '',
   reduceMotion: false,
   monitorOnDashboard: true,
 };
@@ -93,6 +97,8 @@ export interface Profile {
   description: string;
   builtin: boolean;
   tweakIds: string[];
+  /** Offered with the profile but off by default (irreversible or with a real trade-off). */
+  optionalIds?: string[];
   createdAt: string;
   icon?: string;
 }
@@ -128,7 +134,122 @@ export interface BatchResult {
   restorePoint?: { ok: boolean; message: string };
 }
 
-export interface PresentMonRequest {
+/** A profile that was applied and can be undone. */
+export interface ProfileRun {
+  batchId: string;
+  profileId: string;
+  name: string;
+  at: string;
+  count: number;
+  simulated: boolean;
+  undone: boolean;
+}
+
+export interface CpuCore {
+  index: number;
+  /** Logical processors of this core. */
+  lps: number[];
+  /** Cores with the same value share an L3 cache. */
+  llc: number;
+  efficiencyClass: number;
+  /** Higher = preferred by the Windows scheduler. */
+  schedulingClass: number;
+}
+
+export interface CpuTopology {
+  cores: CpuCore[];
+  threads: number;
+  smt: boolean;
+  llcGroups: number;
+  hybrid: boolean;
+  affinitySupported: boolean;
+}
+
+export interface AffinityCandidate {
+  id: string;
+  label: string;
+  description: string;
+  lps: number[];
+}
+
+/** `affinity` is a hard limit; `cpusets` is a preference the scheduler may override. */
+export type AffinityMode = 'affinity' | 'cpusets';
+
+export interface TopologyInfo {
+  topology: CpuTopology;
+  candidates: AffinityCandidate[];
+  /** Interrupt policy of each display adapter (read-only). */
+  gpuInterrupts: { name: string; policy: number | null; policyLabel: string; msi: boolean | null }[];
+}
+
+export interface GameConfig {
+  exe: string;
+  name: string;
+  mode: AffinityMode;
+  lps: number[];
+  label: string;
+  enabled: boolean;
+  source: 'lab' | 'manual';
+}
+
+export interface GameInfo {
+  exe: string;
+  name: string;
+  running: boolean;
+  /** The saved configuration is in effect right now. */
+  active: boolean;
+  /** Why it could not be applied (e.g. refused by an anti-cheat). */
+  error: string | null;
+  config: GameConfig | null;
+}
+
+export interface LabRequest {
+  exe: string;
+  seconds: number;
+  repeats: number;
+  mode: AffinityMode;
+  candidateIds: string[];
+}
+
+export type LabDecision = 'baseline' | 'better' | 'no-difference' | 'rejected-slower' | 'rejected-unstable';
+
+export interface LabResult {
+  id: string;
+  exe: string;
+  createdAt: string;
+  seconds: number;
+  repeats: number;
+  mode: AffinityMode;
+  api: string;
+  completed: boolean;
+  /** Candidate id; `default` when nothing was measurably better. */
+  recommended: string;
+  results: (AffinityCandidate & { runs: FrameStats[]; comparison: MetricComparison[]; decision: LabDecision; reason: string })[];
+}
+
+export interface LabProgress {
+  exe: string;
+  step: number;
+  total?: number;
+  phase: 'detect' | 'capture' | 'result';
+  candidate?: string;
+  seconds?: number;
+  avgFps?: number;
+  low1Fps?: number;
+}
+
+export interface CpuBenchmark {
+  id: string;
+  at: string;
+  /** Kernel iterations per second. */
+  single: number;
+  multi: number;
+  scaling: number;
+  multiSpreadPct: number;
+  cores: { core: number; score: number; spreadPct: number }[];
+}
+
+export interface CaptureRequest {
   processName: string;
   seconds: number;
   name: string;
@@ -181,9 +302,32 @@ export interface SuprabbysApi {
   bcdSet(element: string, value: string | null): Promise<ApplyResult>;
   listPowerPlans(): Promise<PowerPlan[]>;
   setActivePowerPlan(guid: string): Promise<ApplyResult>;
+  /** Start the elevated helper now (Windows asks for permission); later changes need no prompt. */
+  elevate(): Promise<AppStatus>;
   createRestorePoint(description: string): Promise<{ ok: boolean; message: string }>;
 
+  // CPU topology, per-game affinity and the lab
+  getTopology(): Promise<TopologyInfo>;
+  listGames(): Promise<GameInfo[]>;
+  saveGameConfig(c: GameConfig): Promise<GameInfo[]>;
+  deleteGameConfig(exe: string): Promise<GameInfo[]>;
+  /** Turn off every per-game configuration and undo the ones in effect. */
+  restoreAffinity(): Promise<GameInfo[]>;
+  runLab(req: LabRequest): Promise<LabResult>;
+  listLabs(): Promise<LabResult[]>;
+  deleteLab(id: string): Promise<void>;
+  onLab(cb: (p: LabProgress) => void): () => void;
+  runCpuBenchmark(): Promise<CpuBenchmark>;
+  listCpuBenchmarks(): Promise<CpuBenchmark[]>;
+
   // profiles
+  /** Apply a selection as one batch that `undoLastProfile` can take back. */
+  applyProfile(p: { id: string; name: string }, ids: string[], opts?: { confirmIrreversible?: boolean }): Promise<BatchResult>;
+  /** The latest applied profile that has not been undone (in the current mode). */
+  getLastProfile(): Promise<ProfileRun | null>;
+  undoLastProfile(): Promise<{ profile: ProfileRun; results: RevertResult[] }>;
+  /** Revert every recorded change and turn off per-game affinities. */
+  restoreDefaults(): Promise<RevertResult[]>;
   listProfiles(): Promise<Profile[]>;
   saveProfile(p: Omit<Profile, 'builtin' | 'createdAt'> & { createdAt?: string }): Promise<Profile>;
   deleteProfile(id: string): Promise<void>;
@@ -193,11 +337,15 @@ export interface SuprabbysApi {
   // benchmarking
   listBenchmarks(): Promise<BenchmarkRun[]>;
   importBenchmarkCsv(meta: { name: string; group: string }): Promise<BenchmarkRun | null>;
-  runPresentMon(req: PresentMonRequest): Promise<BenchmarkRun>;
+  runCapture(req: CaptureRequest): Promise<BenchmarkRun>;
+  /** Stops a running capture or lab. */
+  cancelCapture(): Promise<void>;
   runMicroBenchmark(meta: { name: string; group: string }): Promise<BenchmarkRun>;
   deleteBenchmark(id: string): Promise<void>;
   compareBenchmarks(baselineIds: string[], candidateIds: string[]): Promise<MetricComparison[]>;
-  exportBenchmarkReport(ids: string[]): Promise<boolean>;
+  /** Save runs as a file; an empty list exports all of them. */
+  exportBenchmarks(ids: string[], format: 'csv' | 'json'): Promise<boolean>;
+  exportBenchmarks(ids: string[], format: 'html', report: string): Promise<boolean>;
 
   // diagnostics
   exportDiagnostics(): Promise<boolean>;

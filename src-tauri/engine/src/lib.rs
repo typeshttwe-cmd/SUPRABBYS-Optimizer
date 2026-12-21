@@ -11,6 +11,8 @@
 //! the renderer's API contract stay compatible.
 
 pub mod actions;
+pub mod affinity;
+pub mod bench;
 pub mod compat;
 pub mod conflicts;
 pub mod engine;

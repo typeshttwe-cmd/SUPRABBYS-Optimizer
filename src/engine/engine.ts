@@ -134,7 +134,7 @@ export class TweakEngine {
       // Without elevation many probes (DISM, Get-MmAgent, Get-MpPreference, bcdedit…) fail with
       // access denied. Never report that as "unsupported hardware" — it is simply unknown.
       if (compat.compatible && !this.profile.isAdmin && !r.supported && (a.kind === 'powershell' || a.kind === 'bcd') && this.profile.os !== 'unknown') {
-        r = { ...r, display: 'Error: requires administrator rights to check — restart SUPRABBYS as administrator' };
+        r = { ...r, display: 'Error: needs administrator rights to check' };
       }
       return {
         index,

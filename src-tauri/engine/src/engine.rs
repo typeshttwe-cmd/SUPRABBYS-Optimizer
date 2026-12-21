@@ -203,6 +203,12 @@ impl TweakEngine {
         }
         Ok(g)
     }
+    /// Forget the cached history so the next read comes from disk. Needed when
+    /// another process (the elevated helper or the UI) has written to it.
+    pub fn reload_history(&self) {
+        let _g = lock(&self.op_lock);
+        *lock(&self.records) = None;
+    }
     pub fn history(&self) -> Result<Vec<HistoryRecord>, String> {
         Ok(self.records()?.as_ref().unwrap().clone())
     }
@@ -234,7 +240,8 @@ impl TweakEngine {
             .iter()
             .enumerate()
             .map(|(index, a)| {
-                let mut r = read_action(exec.as_ref(), a).unwrap_or_else(|e| ReadResult::error(e.full()));
+                let mut r =
+                    read_action(exec.as_ref(), a).unwrap_or_else(|e| ReadResult::error(e.full()));
                 // Without elevation many probes fail with access denied. Never report
                 // that as "unsupported hardware": it is simply unknown.
                 if compat.compatible
@@ -243,7 +250,7 @@ impl TweakEngine {
                     && matches!(a, TweakAction::PowerShell(_) | TweakAction::Bcd(_))
                     && profile.os != ProfileOs::Unknown
                 {
-                    r.display = "Error: requires administrator rights to check — restart SUPRABBYS as administrator".into();
+                    r.display = "Error: needs administrator rights to check".into();
                 }
                 ActionState {
                     index,

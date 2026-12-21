@@ -219,6 +219,23 @@ describe('Profiles', () => {
   });
 });
 
+describe('Profile runs', () => {
+  it('undoes only the last profile, and restoreDefaults clears everything', async () => {
+    const b = new Backend(makePlatform().platform);
+    const [one, two] = ['windows.disable-lockscreen-tips', 'windows.explorer-show-file-extensions'] as const;
+    await b.applyProfile({ id: 'p1', name: 'One' }, [one]);
+    await b.applyProfile({ id: 'p2', name: 'Two' }, [two]);
+    expect((await b.undoLastProfile()).profile.name).toBe('Two');
+    expect((await b.getLastProfile())?.name).toBe('One');
+    const s = await b.detect([one, two]);
+    expect(s.map((x) => x.status === 'Applied')).toEqual([true, false]);
+    await b.restoreDefaults();
+    expect(await b.getLastProfile()).toBeNull();
+    expect((await b.detect([one]))[0]!.status).not.toBe('Applied');
+    await expect(b.undoLastProfile()).rejects.toThrow(/no profile/i);
+  });
+});
+
 describe('Benchmarks', () => {
   const csv = (ft: number, n = 400) => ['Application,ProcessID,MsBetweenPresents', ...Array.from({ length: n }, (_, i) => `game.exe,1,${i % 50 === 0 ? ft * 3 : ft}`)].join('\n');
 
@@ -232,10 +249,15 @@ describe('Benchmarks', () => {
     expect(a.stats!.avgFps).toBeLessThan(c.stats!.avgFps);
     const cmp = await b.compareBenchmarks([a.id], [c.id]);
     expect(cmp.find((m) => m.metric === 'Average FPS')!.verdict).toBe('improved');
-    await b.exportBenchmarkReport([a.id, c.id]);
+    const runs = await b.listBenchmarks();
+    await b.exportBenchmarks([a.id, c.id], 'html', buildBenchmarkReport(runs, cmp, ['Baseline', 'After']));
     const html = saved.at(-1)!.content;
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).toContain('&lt;script&gt;');
+    await b.exportBenchmarks([], 'csv');
+    expect(saved.at(-1)!.content.trim().split('\n')).toHaveLength(3);
+    await b.exportBenchmarks([c.id], 'json');
+    expect(JSON.parse(saved.at(-1)!.content).runs).toHaveLength(1);
   });
 
   it('builds a report without comparison data', () => {

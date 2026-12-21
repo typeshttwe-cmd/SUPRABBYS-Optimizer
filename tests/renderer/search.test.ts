@@ -11,7 +11,7 @@ const titles = (q: string, n = 5) => top(q, n).map((e) => e.title);
 describe('spotlight index', () => {
   it('indexes every tweak, page, tool, profile and NVIDIA setting with a real target', () => {
     expect(index.filter((e) => e.kind === 'tweak')).toHaveLength(TWEAKS.length);
-    expect(index.filter((e) => e.kind === 'page').length).toBeGreaterThanOrEqual(8);
+    expect(index.filter((e) => e.kind === 'page').length).toBeGreaterThanOrEqual(20);
     expect(index.filter((e) => e.kind === 'profile')).toHaveLength(BUILTIN_PROFILES.length);
     expect(index.filter((e) => e.kind === 'gpu-setting').length).toBe(7);
     expect(new Set(index.map((e) => e.key)).size).toBe(index.length);

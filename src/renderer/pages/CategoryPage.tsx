@@ -1,35 +1,23 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Check, RefreshCw, Search } from 'lucide-react';
-import type { Category, ServiceStartType } from '../../engine/types';
+import type { ServiceStartType } from '../../engine/types';
 import type { ServiceInfo } from '../../engine/executor';
 import { api } from '../bridge';
 import { useAsync } from '../hooks';
 import { guardedManual } from '../manual';
 import { TWEAKS } from '../tweak-data';
+import { areaOf, type AreaId } from '../nav';
 import { TweakList } from '../components/TweakList';
 import { confirmDialog } from '../components/confirm';
 import { EmptyState } from '../components/ui';
 
-/** Tweak list for one category (embedded in a section page). */
-export default function CategoryPage({ category }: { category: Category }) {
-  const tweaks = useMemo(() => TWEAKS.filter((t) => t.category === category), [category]);
-  const [tab, setTab] = useState<'tweaks' | 'manager'>('tweaks');
-  const hasManager = category === 'services';
-
+/** Optimizations of one area, with the matching manager where there is one. */
+export default function CategoryPage({ area }: { area: AreaId }) {
+  const tweaks = useMemo(() => TWEAKS.filter((t) => areaOf(t) === area), [area]);
   return (
     <>
-      {category === 'power' ? <PowerPlans /> : null}
-      {hasManager ? (
-        <div className="tabs" role="tablist">
-          <button role="tab" className="tab" aria-selected={tab === 'tweaks'} onClick={() => setTab('tweaks')}>
-            Curated Tweaks ({tweaks.length})
-          </button>
-          <button role="tab" className="tab" aria-selected={tab === 'manager'} onClick={() => setTab('manager')}>
-            All Services
-          </button>
-        </div>
-      ) : null}
-      {hasManager && tab === 'manager' ? <ServiceManager /> : <TweakList tweaks={tweaks} />}
+      {area === 'power' ? <PowerPlans /> : null}
+      <TweakList tweaks={tweaks} />
     </>
   );
 }
@@ -137,7 +125,7 @@ function PowerPlans() {
     <section className="card" style={{ marginBottom: 18 }} aria-labelledby="plans-head">
       <div className="card-head">
         <h2 id="plans-head">Power plans</h2>
-        <span className="sub">Tweaks below modify the active plan.</span>
+        <span className="sub">The settings below change the active plan.</span>
         <div className="right">
           <button className="btn ghost sm" onClick={reload} disabled={loading} aria-label="Refresh power plans">
             <RefreshCw size={13} className={loading ? 'spin' : undefined} aria-hidden="true" />

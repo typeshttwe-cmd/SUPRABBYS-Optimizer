@@ -1,7 +1,7 @@
 {
   "name": "suprabbys",
   "productName": "SUPRABBYS",
-  "version": "0.2.0",
+  "version": "2.0.0",
   "description": "SUPRABBYS — Windows optimization suite with a reversible, verifiable tweak engine.",
   "private": true,
   "main": "dist/main/main.cjs",

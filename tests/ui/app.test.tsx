@@ -31,9 +31,9 @@ afterEach(() => cleanup());
 const go = (route: string, sub?: string) => act(() => useStore.getState().navigate(route as never, sub ?? null));
 
 describe('App shell', () => {
-  it('renders the 8 sections in the sidebar', () => {
+  it('renders the 10 sections in the sidebar', () => {
     render(<App />);
-    expect(NAV.map((n) => n.label)).toEqual(['Dashboard', 'Windows Tweaks', 'GPU', 'CPU & RAM', 'Gaming Profiles', 'Network', 'Tools', 'Settings']);
+    expect(NAV.map((n) => n.label)).toEqual(['Overview', 'Optimizer', 'Profiles', 'CPU Tuning', 'Affinity Lab', 'GPU', 'Benchmark', 'Network', 'Tools', 'Settings']);
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     for (const item of NAV) expect(within(nav).getByRole('link', { name: new RegExp(`^${item.label.replace(/[&]/g, '\\$&')}`) })).toBeInTheDocument();
   });
@@ -68,8 +68,11 @@ describe('Tweak pages', () => {
     const card = await screen.findByRole('article', { name: /^Enable Hardware-accelerated GPU scheduling \(HAGS\)$/ });
     expect(within(card).getByText(/impact$/)).toBeInTheDocument();
     expect(within(card).getByText(/risk$/)).toBeInTheDocument();
+    expect(within(card).getByText('Current')).toBeInTheDocument();
     fireEvent.click(within(card).getByRole('button', { name: 'Show details' }));
     expect(within(card).getByText('gpu.hags-enable')).toBeInTheDocument();
+    expect(within(card).getByText('Possible benefit')).toBeInTheDocument();
+    expect(within(card).getByText('Side effects')).toBeInTheDocument();
     expect(within(card).getByText('Verification')).toBeInTheDocument();
     expect(within(card).getByText('Rollback')).toBeInTheDocument();
     expect(within(card).getByText(/HwSchMode/, { selector: 'td' })).toBeInTheDocument();
@@ -100,19 +103,19 @@ describe('Tweak pages', () => {
     const before = (await backend.getHistory()).length;
     fireEvent.click(screen.getByRole('button', { name: /Simulate Selected/ }));
     const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText('Conflicting tweaks selected')).toBeInTheDocument();
+    expect(within(dialog).getByText('These settings contradict each other')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect((await backend.getHistory()).length).toBe(before);
   });
 
   it('requires confirmation before a multi-tweak batch and applies nothing on cancel', async () => {
     render(<App />);
-    go('tweaks', 'windows');
+    go('optimizer', 'debloat');
     fireEvent.click(await screen.findByRole('button', { name: /Select Recommended/ }));
     const before = (await backend.getHistory()).length;
     fireEvent.click(screen.getByRole('button', { name: /Simulate Selected/ }));
     const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText(/nothing will be written to Windows/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/nothing is written to Windows/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await new Promise((r) => setTimeout(r, 50));
     expect((await backend.getHistory()).length).toBe(before);
@@ -120,16 +123,60 @@ describe('Tweak pages', () => {
 });
 
 describe('Pages', () => {
-  it('Gaming Profiles inspects a profile, separating Windows, GPU and unsupported changes', async () => {
+  it('Profiles inspects a profile, separating Windows, GPU and unsupported changes', async () => {
     render(<App />);
     go('profiles');
     const card = await screen.findByRole('article', { name: /Competitive Gaming/ });
     expect(within(card).getByText(/Windows · \d+ GPU/)).toBeInTheDocument();
-    fireEvent.click(within(card).getByRole('button', { name: /Inspect/ }));
-    const panel = await screen.findByRole('region', { name: /Competitive Gaming — what changes/ });
-    expect(within(panel).getByText(/^Windows/)).toBeInTheDocument();
-    expect(within(panel).getByText(/^GPU/)).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: /Choose Settings/ }));
+    const panel = await screen.findByRole('region', { name: /Competitive Gaming: what changes/ });
+    expect(within(panel).getByText(/^Windows$/, { selector: 'div.small.muted' })).toBeInTheDocument();
+    expect(within(panel).getByText(/^GPU$/, { selector: 'div.small.muted' })).toBeInTheDocument();
     expect(screen.getByText(/do not promise a specific FPS gain/)).toBeInTheDocument();
+  });
+
+  it('applies a profile with one setting switched off, then undoes it', async () => {
+    render(<App />);
+    go('profiles');
+    const card = await screen.findByRole('article', { name: /Windows Debloat/ });
+    fireEvent.click(within(card).getByRole('button', { name: /Choose Settings/ }));
+    const panel = await screen.findByRole('region', { name: /Windows Debloat: what changes/ });
+    // Irreversible removals are offered but never on by default.
+    expect(within(panel).getByRole('switch', { name: /Include .*Solitaire/ })).toHaveAttribute('aria-checked', 'false');
+    const off = within(panel).getByRole('switch', { name: 'Include Disable Windows tips, welcome experience and Settings suggestions' });
+    fireEvent.click(off);
+    fireEvent.click(within(panel).getByRole('button', { name: /Review and Apply/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getAllByRole('listitem').length).toBeGreaterThan(20);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Run Simulation' }));
+    expect(await screen.findByText('Last applied: Windows Debloat', {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(useStore.getState().states['windows.disable-lockscreen-tips']?.status).toBe('Applied');
+    expect(useStore.getState().states['windows.disable-tips-suggestions']?.status).not.toBe('Applied');
+
+    fireEvent.click(screen.getByRole('button', { name: /Undo Last Profile/ }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Undo Profile' }));
+    expect(await screen.findByText('No profile applied', {}, { timeout: 8000 })).toBeInTheDocument();
+    await waitFor(() => expect(useStore.getState().states['windows.disable-lockscreen-tips']?.status).not.toBe('Applied'));
+  }, 20000);
+
+  it('switches sections with Ctrl+number and applies the chosen theme', async () => {
+    render(<App />);
+    fireEvent.keyDown(window, { key: '5', ctrlKey: true });
+    expect(useStore.getState().route).toBe('lab');
+    await act(() => useStore.getState().updateSettings({ theme: 'light' }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    await act(() => useStore.getState().updateSettings({ theme: 'dark' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    // No blur without a composited desktop window.
+    expect(document.documentElement.dataset.material).toBe('solid');
+  });
+
+  it('the lab explains both affinities and cannot start without a running game', async () => {
+    render(<App />);
+    go('lab');
+    expect(await screen.findByText('GPU interrupt affinity')).toBeInTheDocument();
+    expect(screen.getByText(/not to a single core/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Start Lab/ })).toBeDisabled();
   });
 
   it('Settings disables live mode in the preview', async () => {

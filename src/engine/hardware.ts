@@ -253,6 +253,6 @@ export function recommendationsFor(h: HardwareInfo): Recommendation[] {
   if (h.cpu.hybrid) out.push({ id: 'cpu-hybrid', severity: 'info', title: 'Hybrid CPU (P-cores + E-cores)', detail: 'Thread Director relies on Windows 11 scheduling and Power Throttling hints. Keep Windows 11 up to date; disabling power throttling keeps background helpers off E-cores.' });
   if (h.network.some((n) => n.wireless && n.status === 'Up') && !h.network.some((n) => !n.wireless && n.status === 'Up'))
     out.push({ id: 'wifi', severity: 'suggestion', title: 'Connected over Wi-Fi', detail: 'Wireless links add jitter and retransmissions. A wired connection is the most effective latency improvement for online games.' });
-  if (!h.system.isAdmin) out.push({ id: 'not-admin', severity: 'warning', title: 'Not running as administrator', detail: 'Most system tweaks (HKLM, services, BCD, power) need elevation. Restart SUPRABBYS as administrator to apply them.' });
+  if (!h.system.isAdmin) out.push({ id: 'not-admin', severity: 'info', title: 'Administrator permission is requested when needed', detail: 'Windows asks once, the first time a change needs it.' });
   return out;
 }

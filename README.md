@@ -6,20 +6,23 @@ A Windows 10/11 gaming optimization suite that only ships **real, documented** t
 - **Simulation mode by default.** It reads the real system and keeps every change in memory. Nothing is written until you deliberately switch to Live mode.
 - **Snapshots before every change**, atomic per-tweak rollback, batch and global revert, an optional System Restore point.
 - **Hardware-aware**: detects CPU/GPU/driver/RAM/board/storage/NICs/Windows build and gates vendor-specific tweaks.
-- **Measure, don't guess**: PresentMon capture/CSV import, avg FPS, 1%/0.1% lows, frame-time percentiles, latency, and noise-aware baseline-vs-after comparison. No invented FPS claims anywhere.
+- **Measure, don't guess**: native frame-time capture through Windows event tracing (nothing is injected into the game), PresentMon/CapFrameX CSV import, avg FPS, 1%/0.1% lows, and noise-aware before/after comparison with a confidence rating. Runs export as CSV, JSON or HTML. No invented FPS claims anywhere.
+- **Affinity Lab**: measures a running game on different CPU core sets with repeated runs, rejects slower or unstable ones, and saves the best per game. Game process affinity only; GPU interrupt affinity is shown read-only.
+- **Profiles** with per-setting switches, Undo Last Profile and Restore Defaults.
+- **Asks for administrator rights only when needed**: privileged work runs in a separate helper process with a fixed list of allowed methods.
 
 ## Two builds
 
-| | Tauri (Rust) — branch `tauri-rust` | Electron (TypeScript) — `main`, release v0.1.0 |
+| | Tauri (Rust), 2.0 | Electron (TypeScript), release v0.1.0 |
 |---|---|---|
 | Backend | Rust engine crate + Tauri app (`src-tauri`) | TypeScript engine in the Electron main process |
 | UI | Redesigned 8-section shell with Spotlight | Original 24-page sidebar |
 | NVIDIA driver settings | Yes (NVAPI DRS) and NVML telemetry | No |
-| Benchmarking (PresentMon) | Not ported yet | Yes |
+| Native frame capture, Affinity Lab, CPU benchmark | Yes | No |
 
-## Sections (Tauri build)
+## Sections
 
-**Dashboard** (live CPU/GPU/RAM, active profile, applied count, recent actions) · **Windows Tweaks** (Gaming, Input Latency, Windows, Services, Debloat, Power, Storage, USB, Boot, Advanced) · **GPU** (telemetry, driver / HAGS / Resizable BAR diagnostics, NVIDIA driver settings, GPU tweaks) · **CPU & RAM** · **Gaming Profiles** · **Network** · **Tools** (History, Startup, Services, Registry, BCD, Diagnostics, Benchmarking) · **Settings**.
+**Overview** · **Optimizer** (Gaming, CPU, GPU, Memory, Power, Background Apps, Startup, Visual Effects, Storage, Input, Windows Debloat, System) · **Profiles** · **CPU Tuning** · **Affinity Lab** · **GPU** · **Benchmark** · **Network** · **Tools** (History, Startup Apps, Services, Registry, Boot Configuration, Diagnostics) · **Settings**. Press `?` in the app for keyboard shortcuts.
 
 Press **Ctrl+K** for Spotlight. It searches every tweak, NVIDIA setting, GPU diagnostic, profile, tool and page, and tolerates typos. Press Enter to jump to a result, or Ctrl+Enter to apply a tweak (risky ones still ask for confirmation).
 
@@ -42,7 +45,7 @@ cd src-tauri; cargo test --workspace; cargo clippy --workspace --all-targets
 
 Set `SUPRABBYS_DATA_DIR` to a scratch folder to test with fresh settings and history. Otherwise the app uses `%APPDATA%\SUPRABBYS`.
 
-To apply changes for real, run the packaged app **as administrator**, open Settings, and switch to **Live mode** (it asks for confirmation). Without elevation, machine-wide reads and writes (HKLM, services, BCD, power, DISM) fail. Detection then reports those tweaks as *Unknown — requires administrator*.
+To apply changes for real, open Settings and switch to **Live mode** (it asks for confirmation). The app starts with normal rights; Windows asks for permission the first time a change needs it.
 
 ## Safety model
 

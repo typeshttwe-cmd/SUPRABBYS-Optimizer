@@ -238,11 +238,13 @@ fn documents_dir() -> std::path::PathBuf {
 }
 
 /// Native "Save as" dialog; returns false when the user cancels.
-fn save_text_file(file_name: &str, content: &str) -> Result<bool, String> {
+/// Ask where to save; false when the user cancels.
+pub(super) fn save_text_file(file_name: &str, content: &str) -> Result<bool, String> {
+    let ext = file_name.rsplit('.').next().unwrap_or("txt");
     let Some(path) = rfd::FileDialog::new()
         .set_directory(documents_dir())
         .set_file_name(file_name)
-        .add_filter("JSON", &["json"])
+        .add_filter(ext.to_uppercase(), &[ext])
         .save_file()
     else {
         return Ok(false);

@@ -3,6 +3,8 @@ import { ChevronDown, ChevronRight, RotateCcw, TriangleAlert } from 'lucide-reac
 import { describeAction, implementationTypes, rollbackText, verificationText } from '../../engine/actions';
 import { compatibilityLabel } from '../../engine/compat';
 import type { TweakDefinition, TweakState } from '../../engine/types';
+import { insightOf } from '../../tweaks/insights';
+import { areaById, areaOf } from '../nav';
 import { ImpactBadge, RiskBadge, StatusIndicator, Switch } from './ui';
 
 const TAG_TONE: Record<string, string> = {
@@ -49,6 +51,7 @@ export const TweakCard = memo(function TweakCard({ tweak: t, state, simulated, b
           <div className="tweak-desc" title={t.description}>
             {t.description}
           </div>
+          <CurrentToTarget state={state} />
           <div className="tweak-meta">
             <ImpactBadge impact={t.impact} />
             <RiskBadge risk={t.risk} />
@@ -80,9 +83,38 @@ export const TweakCard = memo(function TweakCard({ tweak: t, state, simulated, b
   );
 });
 
+/** The first setting that differs, so the row itself shows what would change. */
+function CurrentToTarget({ state }: { state: TweakState | undefined }) {
+  if (!state || state.status === 'Unsupported' || !state.actions.length) return null;
+  const a = state.actions.find((x) => x.supported && !x.matches) ?? state.actions[0]!;
+  const more = state.actions.length - 1;
+  return (
+    <div className="change">
+      <span>Current</span>
+      <b title={a.current}>{a.current}</b>
+      <span>Recommended</span>
+      <b className="to" title={a.target}>
+        {a.target}
+      </b>
+      {more ? <span>and {more} more</span> : null}
+    </div>
+  );
+}
+
 function TweakDetail({ tweak: t, state, id }: { tweak: TweakDefinition; state: TweakState | undefined; id: string }) {
+  const insight = insightOf(t.id);
   return (
     <div className="tweak-detail" id={id}>
+      <div className="tradeoff">
+        <div>
+          <strong>Possible benefit</strong>
+          {insight?.benefit}
+        </div>
+        <div>
+          <strong>Side effects</strong>
+          {insight?.sideEffect}
+        </div>
+      </div>
       <p>{t.technical}</p>
       {t.warning ? (
         <div className="banner warn" style={{ margin: 0 }}>
@@ -94,7 +126,7 @@ function TweakDetail({ tweak: t, state, id }: { tweak: TweakDefinition; state: T
         <dd className="mono" translate="no">{t.id}</dd>
         <dt>Category</dt>
         <dd>
-          {t.category.toUpperCase()} · {t.subcategory}
+          {areaById(areaOf(t)).label}, {t.subcategory}
         </dd>
         <dt>Implementation</dt>
         <dd>{implementationTypes(t.actions).join(', ')}</dd>
@@ -119,7 +151,7 @@ function TweakDetail({ tweak: t, state, id }: { tweak: TweakDefinition; state: T
           <tr>
             <th style={{ width: '42%' }}>Exact change</th>
             <th>Current</th>
-            <th>Target</th>
+            <th>Recommended</th>
           </tr>
         </thead>
         <tbody>

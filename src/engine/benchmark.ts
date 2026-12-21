@@ -38,7 +38,7 @@ export interface BenchmarkRun {
   /** Group label used for comparison, e.g. "Baseline" or "After Competitive profile". */
   group: string;
   createdAt: string;
-  source: 'presentmon' | 'import' | 'microbench';
+  source: 'etw' | 'presentmon' | 'import' | 'microbench';
   application: string;
   stats: FrameStats | null;
   system: SystemUsageSummary | null;
@@ -213,6 +213,8 @@ export interface MetricComparison {
   /** Run-to-run spread (stdev %) inside each group when multiple runs exist. */
   noisePct: number | null;
   verdict: 'improved' | 'regressed' | 'within-noise' | 'insufficient-data';
+  /** How far the verdict can be trusted, from run count and variance. */
+  confidence: 'none' | 'low' | 'medium' | 'high';
 }
 
 const METRICS: Array<{ key: string; label: string; unit: string; higher: boolean; get: (s: FrameStats) => number | null }> = [
@@ -235,7 +237,7 @@ export function compareRuns(baseline: BenchmarkRun[], candidate: BenchmarkRun[],
   return METRICS.map((m) => {
     const a = statsA.map(m.get).filter((x): x is number => x !== null);
     const b = statsB.map(m.get).filter((x): x is number => x !== null);
-    if (!a.length || !b.length) return { metric: m.label, unit: m.unit, higherIsBetter: m.higher, baseline: null, candidate: null, deltaPct: null, noisePct: null, verdict: 'insufficient-data' as const };
+    if (!a.length || !b.length) return { metric: m.label, unit: m.unit, higherIsBetter: m.higher, baseline: null, candidate: null, deltaPct: null, noisePct: null, verdict: 'insufficient-data' as const, confidence: 'none' as const };
     const ma = mean(a);
     const mb = mean(b);
     const cv = (xs: number[]) => {
@@ -244,11 +246,14 @@ export function compareRuns(baseline: BenchmarkRun[], candidate: BenchmarkRun[],
       return mu ? (Math.sqrt(xs.reduce((s, x) => s + (x - mu) ** 2, 0) / (xs.length - 1)) / mu) * 100 : null;
     };
     const cvs = [cv(a), cv(b)].filter((x): x is number => x !== null);
-    const noise = cvs.length ? Math.max(...cvs) * 2 : assumedNoisePct;
+    // A few lucky near-identical runs must not produce a zero noise floor.
+    let noise = cvs.length ? Math.max(...cvs.map((x) => x * 2), 1) : assumedNoisePct;
+    if (a.length < 2 || b.length < 2) noise = Math.max(noise, assumedNoisePct);
     const delta = ma ? ((mb - ma) / ma) * 100 : 0;
     const better = m.higher ? delta > 0 : delta < 0;
+    const runs = Math.min(a.length, b.length);
     const verdict = Math.abs(delta) <= noise ? 'within-noise' : better ? 'improved' : 'regressed';
-    return { metric: m.label, unit: m.unit, higherIsBetter: m.higher, baseline: round(ma), candidate: round(mb), deltaPct: round(delta, 1), noisePct: round(noise, 1), verdict };
+    return { metric: m.label, unit: m.unit, higherIsBetter: m.higher, baseline: round(ma), candidate: round(mb), deltaPct: round(delta, 1), noisePct: round(noise, 1), verdict, confidence: runs === 1 ? 'low' : runs === 2 || noise > 5 ? 'medium' : 'high' };
   });
 }
 
@@ -266,27 +271,36 @@ export function summarizeUsage(samples: Array<{ cpu: { usage: number | null; tem
   };
 }
 
-export function runToCsv(run: BenchmarkRun): string {
-  const s = run.stats;
-  const rows: Array<[string, string | number | null]> = [
-    ['name', run.name],
-    ['group', run.group],
-    ['created', run.createdAt],
-    ['application', run.application],
-    ['frames', s?.frames ?? null],
-    ['duration_s', s?.durationS ?? null],
-    ['avg_fps', s?.avgFps ?? null],
-    ['low_1pct_fps', s?.low1Fps ?? null],
-    ['low_0_1pct_fps', s?.low01Fps ?? null],
-    ['frametime_avg_ms', s?.frametime.avg ?? null],
-    ['frametime_p99_ms', s?.frametime.p99 ?? null],
-    ['frametime_stdev_ms', s?.frametime.stdev ?? null],
-    ['stutters', s?.stutters ?? null],
-    ['latency_ms', s?.latencyMs ?? null],
-    ['cpu_avg_pct', run.system?.cpuAvg ?? null],
-    ['gpu_avg_pct', run.system?.gpuAvg ?? null],
-    ['ram_used_mb_avg', run.system?.ramUsedMBAvg ?? null],
-    ['applied_tweaks', run.appliedTweaks.join(' ')],
-  ];
-  return 'metric,value\n' + rows.map(([k, v]) => `${k},${v === null ? '' : `"${String(v).replace(/"/g, '""')}"`}`).join('\n');
+const CSV_COLUMNS: [string, (r: BenchmarkRun) => string | number | null | undefined][] = [
+  ['name', (r) => r.name],
+  ['group', (r) => r.group],
+  ['created', (r) => r.createdAt],
+  ['source', (r) => r.source],
+  ['application', (r) => r.application],
+  ['frames', (r) => r.stats?.frames],
+  ['duration_s', (r) => r.stats?.durationS],
+  ['avg_fps', (r) => r.stats?.avgFps],
+  ['low_1pct_fps', (r) => r.stats?.low1Fps],
+  ['low_0_1pct_fps', (r) => r.stats?.low01Fps],
+  ['frametime_avg_ms', (r) => r.stats?.frametime.avg],
+  ['frametime_p99_ms', (r) => r.stats?.frametime.p99],
+  ['frametime_stdev_ms', (r) => r.stats?.frametime.stdev],
+  ['stutters', (r) => r.stats?.stutters],
+  ['latency_ms', (r) => r.stats?.latencyMs],
+  ['cpu_avg_pct', (r) => r.system?.cpuAvg],
+  ['gpu_avg_pct', (r) => r.system?.gpuAvg],
+  ['ram_used_mb_avg', (r) => r.system?.ramUsedMBAvg],
+  ['applied_tweaks', (r) => r.appliedTweaks.join(' ')],
+];
+
+function csvCell(v: string | number | null | undefined): string {
+  if (v === null || v === undefined) return '';
+  // A leading formula character would be executed by spreadsheet programs.
+  const s = typeof v === 'string' && /^[=+\-@]/.test(v) ? `'${v}` : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** One row per run. */
+export function runsToCsv(runs: BenchmarkRun[]): string {
+  return [CSV_COLUMNS.map((c) => c[0]).join(','), ...runs.map((r) => CSV_COLUMNS.map((c) => csvCell(c[1](r))).join(','))].join('\n') + '\n';
 }

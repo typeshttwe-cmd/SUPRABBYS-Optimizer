@@ -1,10 +1,11 @@
-import type { Category, TweakState } from '../engine/types';
+import type { TweakState } from '../engine/types';
+import { areaOf, type AreaId } from './nav';
 import { TWEAKS } from './tweak-data';
 
-export function byCategoryCount(states: Record<string, TweakState>) {
-  const out = {} as Record<Category, { applied: number; total: number }>;
+export function byAreaCount(states: Record<string, TweakState>) {
+  const out: Partial<Record<AreaId, { applied: number; total: number }>> = {};
   for (const t of TWEAKS) {
-    const c = (out[t.category] ??= { applied: 0, total: 0 });
+    const c = (out[areaOf(t)] ??= { applied: 0, total: 0 });
     c.total++;
     if (states[t.id]?.status === 'Applied') c.applied++;
   }

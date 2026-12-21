@@ -1,17 +1,21 @@
-import { lazy, Suspense, useEffect, type ComponentType, type LazyExoticComponent } from 'react';
+import { lazy, Suspense, useEffect, useState, type ComponentType, type LazyExoticComponent } from 'react';
 import { FlaskConical } from 'lucide-react';
 import { ConfirmHost } from './components/confirm';
 import { CommandPalette, Sidebar, Titlebar } from './components/Shell';
 import { Toasts } from './components/ui';
 import { navById, type RouteId } from './nav';
+import { useAppearance } from './appearance';
+import { Shortcuts } from './shortcuts';
 import { useStore } from './store';
 import Dashboard from './pages/Dashboard';
 
 const PAGES: Record<Exclude<RouteId, 'dashboard'>, LazyExoticComponent<ComponentType>> = {
-  tweaks: lazy(() => import('./pages/WindowsTweaksPage')),
-  gpu: lazy(() => import('./pages/GpuPage')),
-  cpuram: lazy(() => import('./pages/CpuRamPage')),
+  optimizer: lazy(() => import('./pages/OptimizerPage')),
   profiles: lazy(() => import('./pages/ProfilesPage')),
+  cpu: lazy(() => import('./pages/CpuPage')),
+  lab: lazy(() => import('./pages/LabPage')),
+  gpu: lazy(() => import('./pages/GpuPage')),
+  benchmark: lazy(() => import('./pages/BenchmarkPage')),
   network: lazy(() => import('./pages/NetworkPage')),
   tools: lazy(() => import('./pages/ToolsPage')),
   settings: lazy(() => import('./pages/SettingsPage')),
@@ -27,11 +31,11 @@ function ModeBanner() {
       <FlaskConical size={15} aria-hidden="true" />
       {status.preview ? (
         <span>
-          <strong>Preview with demo data.</strong> This browser preview runs the real engine against a simulated system. Install the desktop app to optimize Windows.
+          <strong>Preview with demo data.</strong> Nothing here is measured on or written to this PC.
         </span>
       ) : (
         <span>
-          <strong>Simulation mode.</strong> SUPRABBYS reads your real configuration but writes nothing — changes are held in memory and marked “Simulated”.
+          <strong>Simulation mode.</strong> Your real settings are read, but nothing is written. Changes are marked “Simulated”.
         </span>
       )}
       {!status.preview ? (
@@ -73,14 +77,9 @@ function useFocusTarget() {
 export default function App() {
   const route = useStore((s) => s.route);
   const sub = useStore((s) => s.sub);
-  const accent = useStore((s) => s.settings?.accent);
-  const reduceMotion = useStore((s) => s.settings?.reduceMotion);
+  const [scrolled, setScrolled] = useState(false);
+  useAppearance();
   useFocusTarget();
-
-  useEffect(() => {
-    document.documentElement.dataset.accent = accent ?? 'blue';
-    document.documentElement.dataset.reduceMotion = String(!!reduceMotion);
-  }, [accent, reduceMotion]);
 
   useEffect(() => {
     document.title = `${navById(route).label} · SUPRABBYS`;
@@ -92,14 +91,17 @@ export default function App() {
       <a href="#main" className="skip-link">
         Skip to content
       </a>
-      <Titlebar />
       <Sidebar />
-      <main className="main" id="main" tabIndex={-1}>
+      <div className="stage" data-scrolled={scrolled}>
+      <Titlebar />
+      <main className="main" id="main" tabIndex={-1} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}>
         <div className="page" key={`${route}/${sub ?? ''}`}>
           <ModeBanner />
           <Suspense fallback={<div className="skeleton" style={{ height: 240 }} />}>{Page ? <Page /> : <Dashboard />}</Suspense>
         </div>
       </main>
+      </div>
+      <Shortcuts />
       <CommandPalette />
       <ConfirmHost />
       <Toasts />

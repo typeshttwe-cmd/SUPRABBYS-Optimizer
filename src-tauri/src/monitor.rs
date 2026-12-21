@@ -53,23 +53,32 @@ impl Pdh {
         unsafe { PdhCollectQueryData(self.query) == 0 }
     }
 
+    /// Value of one counter; the sum over its instances for a wildcard.
     pub fn get(&self, name: &str) -> Option<f64> {
         let (_, c, wildcard) = self.counters.iter().find(|(n, _, _)| *n == name)?;
+        if *wildcard {
+            return Some(self.instances(name)?.iter().map(|(_, v)| v).sum());
+        }
         unsafe {
-            if !*wildcard {
-                let mut v: PDH_FMT_COUNTERVALUE = std::mem::zeroed();
-                if PdhGetFormattedCounterValue(
-                    *c,
-                    PDH_FMT_DOUBLE | PDH_FMT_NOCAP100,
-                    std::ptr::null_mut(),
-                    &mut v,
-                ) != 0
-                    || v.CStatus != 0
-                {
-                    return None;
-                }
-                return Some(v.Anonymous.doubleValue);
+            let mut v: PDH_FMT_COUNTERVALUE = std::mem::zeroed();
+            if PdhGetFormattedCounterValue(
+                *c,
+                PDH_FMT_DOUBLE | PDH_FMT_NOCAP100,
+                std::ptr::null_mut(),
+                &mut v,
+            ) != 0
+                || v.CStatus != 0
+            {
+                return None;
             }
+            Some(v.Anonymous.doubleValue)
+        }
+    }
+
+    /// (instance name, value) of every instance of a wildcard counter.
+    pub fn instances(&self, name: &str) -> Option<Vec<(String, f64)>> {
+        let (_, c, _) = self.counters.iter().find(|(n, _, w)| *n == name && *w)?;
+        unsafe {
             let (mut size, mut count) = (0u32, 0u32);
             let st = PdhGetFormattedCounterArrayW(
                 *c,
@@ -80,7 +89,7 @@ impl Pdh {
             );
             if st != PDH_MORE_DATA || size == 0 {
                 return if count == 0 && st == 0 {
-                    Some(0.0)
+                    Some(vec![])
                 } else {
                     None
                 };
@@ -102,11 +111,41 @@ impl Pdh {
                 slice
                     .iter()
                     .filter(|i| i.FmtValue.CStatus == 0)
-                    .map(|i| i.FmtValue.Anonymous.doubleValue)
-                    .sum(),
+                    .map(|i| (from_wide(i.szName), i.FmtValue.Anonymous.doubleValue))
+                    .collect(),
             )
         }
     }
+}
+
+/// # Safety
+/// `p` must point to a NUL-terminated UTF-16 string.
+unsafe fn from_wide(p: *const u16) -> String {
+    let mut n = 0;
+    while *p.add(n) != 0 {
+        n += 1;
+    }
+    String::from_utf16_lossy(std::slice::from_raw_parts(p, n))
+}
+
+/// Per-core load and clock from the per-processor counters ("0,3" = group 0,
+/// processor 3; totals are skipped), ordered by logical processor.
+fn per_core(usage: &[(String, f64)], perf: &[(String, f64)], base: Option<f64>) -> Vec<Value> {
+    let key = |n: &str| -> Option<(u32, u32)> {
+        let (g, p) = n.split_once(',')?;
+        Some((g.parse().ok()?, p.parse().ok()?))
+    };
+    let mut rows: Vec<((u32, u32), Value)> = usage
+        .iter()
+        .filter_map(|(n, u)| {
+            let perf = perf.iter().find(|(m, _)| m == n).map(|(_, v)| *v);
+            let clock = perf.zip(base).map(|(p, b)| (b * p / 100.0).round());
+            let v = json!({ "usage": round1(u.clamp(0.0, 100.0)), "clockMHz": clock });
+            Some((key(n)?, v))
+        })
+        .collect();
+    rows.sort_by_key(|r| r.0);
+    rows.into_iter().map(|r| r.1).collect()
 }
 
 impl Drop for Pdh {
@@ -179,6 +218,11 @@ impl Monitor {
                 "cpuPerf",
                 r"\Processor Information(_Total)\% Processor Performance",
             ),
+            ("lpUsage", r"\Processor Information(*)\% Processor Utility"),
+            (
+                "lpPerf",
+                r"\Processor Information(*)\% Processor Performance",
+            ),
             ("diskIdle", r"\PhysicalDisk(_Total)\% Idle Time"),
             ("diskRead", r"\PhysicalDisk(_Total)\Disk Read Bytes/sec"),
             ("diskWrite", r"\PhysicalDisk(_Total)\Disk Write Bytes/sec"),
@@ -196,6 +240,8 @@ impl Monitor {
             let p = pdh.as_ref().filter(|p| p.collect());
             let g = |n: &str| p.and_then(|p| p.get(n));
             let base = *self.base_clock_mhz.lock().unwrap();
+            let list = |n: &str| p.and_then(|p| p.instances(n)).unwrap_or_default();
+            let cores = per_core(&list("lpUsage"), &list("lpPerf"), base);
             let ram = memory().map(|(t, u)| {
                 let (t, u) = (t / 1_048_576, u / 1_048_576);
                 json!({ "usedMB": u, "totalMB": t, "usage": round1(u as f64 * 100.0 / t.max(1) as f64) })
@@ -226,6 +272,7 @@ impl Monitor {
                     "usage": g("cpu").map(|v| round1(v.min(100.0))),
                     "clockMHz": match (g("cpuPerf"), base) { (Some(perf), Some(b)) => Some((b * perf / 100.0).round()), _ => None },
                     "tempC": null,
+                    "cores": cores,
                 },
                 "gpu": gpu,
                 "ram": ram,
@@ -251,6 +298,22 @@ impl Monitor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn per_core_skips_totals_and_sorts() {
+        let v = |n: &str, x: f64| (n.to_string(), x);
+        let usage = [
+            v("0,10", 5.0),
+            v("0,_Total", 50.0),
+            v("0,2", 120.0),
+            v("_Total", 50.0),
+        ];
+        let perf = [v("0,2", 110.0)];
+        let c = per_core(&usage, &perf, Some(4000.0));
+        assert_eq!(c.len(), 2);
+        assert_eq!(c[0], json!({ "usage": 100.0, "clockMHz": 4400.0 }));
+        assert_eq!(c[1], json!({ "usage": 5.0, "clockMHz": null }));
+    }
 
     #[test]
     fn pdh_counters_read() {

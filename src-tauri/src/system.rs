@@ -20,7 +20,15 @@ pub fn is_admin() -> bool {
         .is_ok()
 }
 
-fn build_number() -> u32 {
+/// Settings > Personalization > Colors > Transparency effects.
+pub fn transparency_enabled() -> bool {
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|k| k.get_value::<u32, _>("EnableTransparency"))
+        .map_or(true, |v| v != 0)
+}
+
+pub fn build_number() -> u32 {
     hklm()
         .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
         .and_then(|k| k.get_value::<String, _>("CurrentBuildNumber"))

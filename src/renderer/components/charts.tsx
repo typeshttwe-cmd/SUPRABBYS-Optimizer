@@ -1,4 +1,4 @@
-import { memo, useId } from 'react';
+import { memo, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 
 export interface Series {
@@ -28,6 +28,7 @@ export const LineChart = memo(function LineChart({
   ariaLabel: string;
 }) {
   const gid = useId().replace(/:/g, '');
+  const [hover, setHover] = useState<number | null>(null);
   const w = 600;
   const all = series.flatMap((s) => s.values.filter((v): v is number => v != null));
   const top = max ?? niceMax(Math.max(1, ...all));
@@ -50,7 +51,16 @@ export const LineChart = memo(function LineChart({
   const first = series[0];
   const area = first ? areaPath(first.values, points, step, y, height) : '';
   return (
-    <figure className="chart-fig" aria-label={ariaLabel} role="img">
+    <figure
+      className="chart-fig"
+      aria-label={ariaLabel}
+      role="img"
+      onPointerMove={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        setHover(Math.max(0, Math.min(points - 1, Math.round(((e.clientX - r.left) / r.width) * (points - 1)))));
+      }}
+      onPointerLeave={() => setHover(null)}
+    >
       <svg className="chart" viewBox={`0 0 ${w} ${height}`} preserveAspectRatio="none" style={{ height }}>
         <defs>
           <linearGradient id={`g${gid}`} x1="0" x2="0" y1="0" y2="1">
@@ -65,7 +75,9 @@ export const LineChart = memo(function LineChart({
         {series.map((s) => (
           <path key={s.label} d={path(s.values)} fill="none" stroke={s.color} strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
         ))}
+        {hover !== null ? <line x1={hover * step} x2={hover * step} y1="0" y2={height} className="cursor" vectorEffect="non-scaling-stroke" /> : null}
       </svg>
+      {hover !== null ? <Tip series={series} points={points} at={hover} unit={unit} /> : null}
       <span className="chart-max num">
         {fmtAxis(top)}
         {unit}
@@ -73,6 +85,25 @@ export const LineChart = memo(function LineChart({
     </figure>
   );
 });
+
+/** Values under the pointer. Samples are one second apart and end at "now". */
+function Tip({ series, points, at, unit }: { series: Series[]; points: number; at: number; unit: string }) {
+  const rows = series.map((s) => ({ ...s, v: s.values[at - (points - s.values.length)] })).filter((r) => r.v != null);
+  if (!rows.length) return null;
+  const ago = points - 1 - at;
+  return (
+    <span className="chart-tip" style={{ left: `clamp(60px, ${(at / (points - 1)) * 100}%, calc(100% - 60px))` }}>
+      <span className="faint">{ago ? `${ago} s ago` : 'Now'}</span>
+      {rows.map((r) => (
+        <span key={r.label} style={{ marginLeft: 8 }}>
+          <i style={{ background: r.color }} />
+          {fmtAxis(Math.round(r.v! * 10) / 10)}
+          {unit}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 function areaPath(vals: Array<number | null>, points: number, step: number, y: (v: number) => number, h: number) {
   const pad = points - vals.length;

@@ -586,7 +586,7 @@ pub fn recommendations(h: &Value) -> Vec<Value> {
         out.push(json!({ "id": "wifi", "severity": "suggestion", "title": "Connected over Wi-Fi", "detail": "Wireless links add jitter and retransmissions. A wired connection is the most effective latency improvement for online games." }));
     }
     if h["system"]["isAdmin"] == false {
-        out.push(json!({ "id": "not-admin", "severity": "warning", "title": "Not running as administrator", "detail": "Most system tweaks (HKLM, services, BCD, power, NVIDIA driver settings) need elevation. Restart SUPRABBYS as administrator to apply them." }));
+        out.push(json!({ "id": "not-admin", "severity": "info", "title": "Administrator permission is requested when needed", "detail": "Windows asks once, the first time a change needs it." }));
     }
     out
 }

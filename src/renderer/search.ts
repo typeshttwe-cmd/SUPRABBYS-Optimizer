@@ -5,7 +5,7 @@
  */
 import type { Category, Risk, TweakDefinition } from '../engine/types';
 import type { Profile } from '../backend/api';
-import { NAV, TOOL_SECTIONS, TWEAK_SECTIONS, locationOfCategory, type RouteId } from './nav';
+import { AREAS, NAV, TOOL_SECTIONS, areaById, areaOf, locationOfArea, type RouteId } from './nav';
 
 export type EntryKind = 'page' | 'tweak' | 'gpu-setting' | 'diagnostic' | 'profile' | 'tool';
 
@@ -67,6 +67,9 @@ export const ALIASES: Record<string, string[]> = {
   timer: ['timer resolution', 'hpet', 'useplatformclock'],
   hpet: ['useplatformclock', 'platform clock'],
   mpo: ['multiplane overlay'],
+  'core affinity': ['affinity lab'],
+  overclock: ['cpu tuning'],
+  smt: ['one thread per core', 'affinity lab'],
   msi: ['message signaled interrupts'],
   'fullscreen optimizations': ['fullscreen optimization', 'fso'],
   fso: ['fullscreen optimization'],
@@ -94,36 +97,30 @@ const GPU_DIAGNOSTICS: { key: string; title: string; description: string; keywor
   { key: 'gpu-driver', title: 'GPU driver diagnostics', description: 'Driver version, NVAPI / NVML availability and PCIe link.', keywords: 'driver version nvapi nvml pcie link diagnostics' },
 ];
 
-const TWEAK_SECTION_LABEL = new Map<string, string>(TWEAK_SECTIONS.map((t) => [t.id, t.label]));
-export function sectionLabel(c: Category): string {
-  return c === 'gpu' ? 'GPU' : c === 'cpu' ? 'CPU' : c === 'ram' ? 'Memory' : c === 'network' ? 'Network' : (TWEAK_SECTION_LABEL.get(c) ?? c);
-}
-
 export function buildIndex(tweaks: TweakDefinition[], profiles: Profile[]): SearchEntry[] {
   const out: SearchEntry[] = [];
   for (const n of NAV) out.push({ key: `page:${n.id}`, kind: 'page', title: n.label, description: n.description, section: 'Page', route: n.id, keywords: n.keywords });
-  for (const s of TWEAK_SECTIONS)
-    out.push({ key: `page:tweaks/${s.id}`, kind: 'page', title: `${s.label} Tweaks`, description: s.description, section: 'Windows Tweaks', route: 'tweaks', sub: s.id, keywords: s.id });
+  for (const a of AREAS)
+    out.push({ key: `page:optimizer/${a.id}`, kind: 'page', title: `${a.label} optimizations`, description: a.description, section: 'Optimizer', route: 'optimizer', sub: a.id, keywords: `${a.id} tweaks` });
   for (const t of TOOL_SECTIONS)
     out.push({ key: `tool:${t.id}`, kind: 'tool', title: t.label, description: t.description, section: 'Tools', route: 'tools', sub: t.id, keywords: t.keywords });
-  out.push({ key: 'page:cpuram/cpu', kind: 'page', title: 'CPU Tweaks', description: 'Scheduling, power states, core parking, timers and mitigations.', section: 'CPU & RAM', route: 'cpuram', sub: 'cpu', keywords: 'processor' });
-  out.push({ key: 'page:cpuram/ram', kind: 'page', title: 'Memory Tweaks', description: 'Memory manager, paging file and compression.', section: 'CPU & RAM', route: 'cpuram', sub: 'ram', keywords: 'ram memory paging pagefile compression' });
   for (const s of NV_SETTINGS)
     out.push({ key: `nv:${s.key}`, kind: 'gpu-setting', title: s.title, description: s.description, section: 'GPU · NVIDIA Driver', route: 'gpu', focusId: `nv-${s.key}`, keywords: s.keywords });
   for (const d of GPU_DIAGNOSTICS)
     out.push({ key: `diag:${d.key}`, kind: 'diagnostic', title: d.title, description: d.description, section: 'GPU · Diagnostics', route: 'gpu', focusId: d.key, keywords: d.keywords });
   for (const p of profiles)
-    out.push({ key: `profile:${p.id}`, kind: 'profile', title: `${p.name} profile`, description: p.description, section: 'Gaming Profiles', route: 'profiles', focusId: `profile-${p.id}`, keywords: `profile preset ${p.builtin ? 'built-in' : 'custom'}` });
+    out.push({ key: `profile:${p.id}`, kind: 'profile', title: `${p.name} profile`, description: p.description, section: 'Profiles', route: 'profiles', focusId: `profile-${p.id}`, keywords: `profile preset ${p.builtin ? 'built-in' : 'custom'}` });
   for (const t of tweaks) {
-    const loc = locationOfCategory(t.category);
+    const area = areaOf(t);
+    const loc = locationOfArea(area);
     out.push({
       key: `tweak:${t.id}`,
       kind: 'tweak',
       title: t.name,
       description: t.description,
-      section: sectionLabel(t.category),
+      section: areaById(area).label,
       route: loc.route,
-      sub: loc.sub ?? null,
+      sub: loc.sub,
       focusId: `tweak-${t.id}`,
       tweakId: t.id,
       risk: t.risk,

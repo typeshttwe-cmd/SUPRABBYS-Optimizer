@@ -9,8 +9,8 @@ const METHODS = [
   'getStatus', 'getSettings', 'updateSettings', 'setMode', 'detect', 'apply', 'revert', 'revertBatch', 'revertAll', 'conflicts',
   'getHistory', 'clearSimulatedHistory', 'getLogs', 'getHardware', 'getRecommendations', 'startMonitor', 'stopMonitor', 'getMonitorHistory',
   'listServices', 'setServiceStart', 'listStartup', 'setStartupEnabled', 'registryList', 'registrySet', 'registryDelete', 'bcdRead', 'bcdSet',
-  'listPowerPlans', 'setActivePowerPlan', 'createRestorePoint', 'listProfiles', 'saveProfile', 'deleteProfile', 'exportProfile', 'importProfile',
-  'listBenchmarks', 'importBenchmarkCsv', 'runPresentMon', 'runMicroBenchmark', 'deleteBenchmark', 'compareBenchmarks', 'exportBenchmarkReport', 'exportDiagnostics',
+  'listPowerPlans', 'setActivePowerPlan', 'createRestorePoint', 'elevate', 'listProfiles', 'saveProfile', 'deleteProfile', 'exportProfile', 'importProfile',
+  'listBenchmarks', 'importBenchmarkCsv', 'runCapture', 'cancelCapture', 'runMicroBenchmark', 'deleteBenchmark', 'compareBenchmarks', 'exportBenchmarks', 'getTopology', 'listGames', 'saveGameConfig', 'deleteGameConfig', 'restoreAffinity', 'runLab', 'listLabs', 'deleteLab', 'runCpuBenchmark', 'listCpuBenchmarks', 'applyProfile', 'getLastProfile', 'undoLastProfile', 'restoreDefaults', 'exportDiagnostics',
   'getGpuDetails', 'setNvidiaSetting',
 ] as const;
 

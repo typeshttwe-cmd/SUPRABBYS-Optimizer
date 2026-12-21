@@ -1,8 +1,8 @@
-//! Rust port of src/backend/backend.ts (in progress). The UI calls it through
-//! one whitelisted `api(method, args)` command, exactly like the Electron IPC
-//! bridge. Methods not ported yet return an explicit error instead of data.
+//! The app's backend. The UI calls it through one whitelisted
+//! `api(method, args)` command. Operations that need administrator rights are
+//! forwarded to the elevated helper (see helper.rs) when this process has none.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -13,7 +13,10 @@ use suprabbys_engine::executors::windows::{run_powershell, WindowsExecutor};
 use suprabbys_engine::history::FileHistoryStore;
 use suprabbys_engine::*;
 
+mod lab;
 mod managers;
+
+type EventSink = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
 pub struct Backend {
     pub engine: TweakEngine,
@@ -29,15 +32,22 @@ pub struct Backend {
     pub monitor: Arc<crate::monitor::Monitor>,
     /// Sends a live monitor sample to the UI (set by main.rs).
     pub emit_monitor: OnceLock<Arc<dyn Fn(Value) + Send + Sync>>,
+    /// Sends any other event to the UI.
+    pub emit_event: OnceLock<EventSink>,
+    lab: lab::LabState,
+    /// This instance is the elevated helper: it never forwards or saves settings.
+    is_helper: bool,
+    helper: Mutex<Option<Arc<crate::helper::Client>>>,
 }
 
 fn default_settings() -> Map<String, Value> {
     match json!({
         "mode": "simulation",
         "accent": "blue",
+        "theme": "system",
+        "material": "auto",
         "createRestorePoint": true,
         "confirmHighRisk": true,
-        "presentMonPath": "",
         "reduceMotion": false,
         "monitorOnDashboard": true
     }) {
@@ -47,7 +57,7 @@ fn default_settings() -> Map<String, Value> {
 }
 
 /// Atomic JSON write (temp file + rename), like src/node/json-store.ts.
-fn write_json(path: &PathBuf, v: &Value) -> Result<(), String> {
+fn write_json(path: &Path, v: &Value) -> Result<(), String> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
@@ -56,7 +66,7 @@ fn write_json(path: &PathBuf, v: &Value) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
-fn read_json(path: &PathBuf) -> Option<Value> {
+fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
@@ -102,8 +112,19 @@ impl Backend {
             hardware: Mutex::new(None),
             monitor: Arc::new(crate::monitor::Monitor::new()),
             emit_monitor: OnceLock::new(),
+            emit_event: OnceLock::new(),
+            lab: Default::default(),
+            is_helper: false,
+            helper: Mutex::new(None),
         };
         b.engine.set_executor(b.executor_for(&b.mode()));
+        Ok(b)
+    }
+
+    /// The instance that runs inside the elevated helper process.
+    pub fn new_helper(data_dir: PathBuf, version: String) -> Result<Self, String> {
+        let mut b = Self::new(data_dir, version)?;
+        b.is_helper = true;
         Ok(b)
     }
 
@@ -136,6 +157,7 @@ impl Backend {
             "mode": self.mode(),
             "preview": false,
             "isAdmin": profile.is_admin,
+            "elevated": profile.is_admin || self.helper_alive().is_some(),
             "version": self.version,
             "profile": profile,
             "pendingRestart": self.pending_restart.load(Ordering::Relaxed),
@@ -200,20 +222,188 @@ impl Backend {
             self.create_restore_point(&format!("SUPRABBYS — before applying {} tweaks", ids.len()))
         });
         let res = self.engine.apply_many(&ids, &options);
-        for r in &res.results {
-            if r.ok && r.skipped.is_none() && !r.simulated {
-                if let Ok(t) = self.engine.get(&r.id) {
-                    if t.restart != RestartRequirement::None {
-                        self.pending_restart.store(true, Ordering::Relaxed);
-                    }
-                }
-            }
-        }
         let mut v = to_value(&res)?;
+        self.note_restart(&v);
         if let Some(rp) = restore_point {
             v["restorePoint"] = rp;
         }
         Ok(v)
+    }
+
+    /// Remember that an applied change only takes effect after a restart.
+    fn note_restart(&self, batch: &Value) {
+        for r in batch["results"].as_array().into_iter().flatten() {
+            let changed = r["ok"] == true && r["skipped"].is_null() && r["simulated"] == false;
+            let tweak = self.engine.get(r["id"].as_str().unwrap_or(""));
+            if changed && tweak.is_ok_and(|t| t.restart != RestartRequirement::None) {
+                self.pending_restart.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
+    // ─────────── elevation ───────────
+
+    fn helper_alive(&self) -> Option<Arc<crate::helper::Client>> {
+        self.helper.lock().unwrap().clone().filter(|h| h.alive())
+    }
+
+    /// True when every change of these tweaks is a per-user registry value.
+    fn per_user_only(&self, ids: &[String]) -> bool {
+        ids.iter().all(|id| {
+            self.engine.get(id).is_ok_and(|t| {
+                t.actions.iter().all(|a| {
+                    matches!(a, TweakAction::Registry(r) if r.path.to_uppercase().starts_with("HKCU\\")
+                        && !r.path.to_lowercase().contains("\\policies\\"))
+                })
+            })
+        })
+    }
+
+    /// Whether this call has to run in the elevated helper.
+    fn needs_helper(&self, method: &str, args: &[Value]) -> bool {
+        if self.is_helper
+            || self.engine.profile().is_admin
+            || !crate::helper::METHODS.contains(&method)
+        {
+            return false;
+        }
+        let live = self.mode() == "live";
+        match method {
+            // Frame events need administrator rights in either mode.
+            "runCapture" => true,
+            "cancelCapture" => self.helper_alive().is_some(),
+            // Reads use the helper once it runs, but never cause a prompt.
+            "detect" | "bcdRead" => live && self.helper_alive().is_some(),
+            "apply" => {
+                let ids: Vec<String> = arg(args, 0).unwrap_or_default();
+                live && !self.per_user_only(&ids)
+            }
+            "revert" => {
+                let _ = self.engine.history(); // loads ad-hoc definitions
+                live && !self.per_user_only(&[arg::<String>(args, 0).unwrap_or_default()])
+            }
+            "setStartupEnabled" => {
+                let key = args.first().and_then(|i| i["approvedKey"].as_str());
+                live && !key.is_some_and(|k| k.to_uppercase().starts_with("HKCU"))
+            }
+            _ => live,
+        }
+    }
+
+    /// The running helper, or a new one after a UAC prompt.
+    fn helper(&self) -> Result<Arc<crate::helper::Client>, String> {
+        let mut slot = self.helper.lock().unwrap();
+        if let Some(h) = slot.clone().filter(|h| h.alive()) {
+            return Ok(h);
+        }
+        let sink = self.emit_event.get().cloned();
+        let sink = sink.unwrap_or_else(|| Arc::new(|_: &str, _: Value| {}));
+        let h = Arc::new(crate::helper::Client::start(&self.data_dir, sink)?);
+        *slot = Some(h.clone());
+        Ok(h)
+    }
+
+    fn call_elevated(&self, method: &str, args: &[Value]) -> Result<Value, String> {
+        if method == "cancelCapture" {
+            self.lab.cancel.store(true, Ordering::SeqCst);
+        }
+        let client = self.helper()?;
+        // The per-game watcher must not interfere with a measurement.
+        let _pause = (method == "runLab")
+            .then(|| self.pause_affinity())
+            .transpose()?;
+        let settings = self.settings.lock().unwrap().clone();
+        let r = client.call(method, args, &settings);
+        self.engine.reload_history();
+        if let (Ok(v), "apply") = (&r, method) {
+            self.note_restart(v);
+        }
+        r
+    }
+
+    /// Entry point used by the elevated helper; `settings` come from the UI process.
+    pub fn call_as_helper(
+        &self,
+        method: &str,
+        args: &[Value],
+        settings: Option<&Map<String, Value>>,
+    ) -> Result<Value, String> {
+        if let Some(s) = settings {
+            let before = self.mode();
+            *self.settings.lock().unwrap() = s.clone();
+            if self.mode() != before {
+                self.engine.set_executor(self.executor_for(&self.mode()));
+            }
+        }
+        if method != "cancelCapture" {
+            self.engine.reload_history();
+        }
+        self.call_local(method, args)
+    }
+
+    // ─────────── profiles ───────────
+
+    /// Apply a selection as one batch and remember it for "Undo last profile".
+    fn apply_profile(&self, profile: Value, ids: Value, opts: Value) -> Result<Value, String> {
+        let res = self.call("apply", &[ids, opts])?;
+        let changed = res["results"].as_array().into_iter().flatten();
+        let changed = changed.filter(|r| r["ok"] == true && r["skipped"].is_null());
+        let count = changed.count();
+        if count > 0 {
+            let path = self.data_dir.join("profile-runs.json");
+            let mut runs = self.profile_runs();
+            runs.push(json!({
+                "batchId": res["batchId"], "profileId": profile["id"], "name": profile["name"],
+                "at": now_iso(), "count": count, "simulated": self.mode() != "live", "undone": false,
+            }));
+            let skip = runs.len().saturating_sub(100);
+            write_json(&path, &Value::Array(runs.split_off(skip)))?;
+        }
+        Ok(res)
+    }
+
+    fn profile_runs(&self) -> Vec<Value> {
+        match read_json(&self.data_dir.join("profile-runs.json")) {
+            Some(Value::Array(a)) => a,
+            _ => vec![],
+        }
+    }
+
+    /// The most recent profile applied in the current mode that is still in effect.
+    fn last_profile(&self) -> Option<Value> {
+        let simulated = self.mode() != "live";
+        let mut runs = self.profile_runs().into_iter().rev();
+        runs.find(|r| r["undone"] == false && r["simulated"] == simulated)
+    }
+
+    fn undo_last_profile(&self) -> Result<Value, String> {
+        let last = self.last_profile().ok_or("There is no profile to undo.")?;
+        let results = self.call("revertBatch", &[last["batchId"].clone()])?;
+        let failed = results.as_array().into_iter().flatten();
+        if failed.filter(|r| r["ok"] != true).count() == 0 {
+            self.mark_undone(|r| r["batchId"] == last["batchId"])?;
+        }
+        Ok(json!({ "profile": last, "results": results }))
+    }
+
+    fn mark_undone(&self, which: impl Fn(&Value) -> bool) -> Result<(), String> {
+        let mut runs = self.profile_runs();
+        for r in runs.iter_mut().filter(|r| which(r)) {
+            r["undone"] = json!(true);
+        }
+        write_json(
+            &self.data_dir.join("profile-runs.json"),
+            &Value::Array(runs),
+        )
+    }
+
+    /// Put back everything SUPRABBYS changed: tweaks, manual edits, affinities.
+    fn restore_defaults(&self) -> Result<Value, String> {
+        self.call("restoreAffinity", &[])?;
+        let results = self.call("revertAll", &[])?;
+        let simulated = self.mode() != "live";
+        self.mark_undone(|r| r["simulated"] == simulated)?;
+        Ok(results)
     }
 
     /// Hardware inventory, detected once (or again with `refresh`). Also feeds
@@ -392,11 +582,27 @@ impl Backend {
 
     /// Dispatch one UI call. Every method name the UI may use is listed here.
     pub fn call(&self, method: &str, args: &[Value]) -> Result<Value, String> {
-        if let Some(r) = self.call_manager(method, args) {
+        if self.needs_helper(method, args) {
+            return self.call_elevated(method, args);
+        }
+        self.call_local(method, args)
+    }
+
+    fn call_local(&self, method: &str, args: &[Value]) -> Result<Value, String> {
+        if let Some(r) = self
+            .call_manager(method, args)
+            .or_else(|| self.call_lab(method, args))
+        {
             return r;
         }
         match method {
             "getStatus" => Ok(self.status()),
+            "elevate" => {
+                if !self.is_helper && !self.engine.profile().is_admin {
+                    self.helper()?;
+                }
+                Ok(self.status())
+            }
             "getSettings" => Ok(Value::Object(self.settings.lock().unwrap().clone())),
             "updateSettings" => {
                 let patch: Map<String, Value> = arg(args, 0)?;
@@ -476,6 +682,14 @@ impl Backend {
                 Ok(Value::Array(all))
             }
             "saveProfile" => self.save_profile(arg(args, 0)?),
+            "applyProfile" => self.apply_profile(
+                arg(args, 0)?,
+                arg(args, 1)?,
+                args.get(2).cloned().unwrap_or(Value::Null),
+            ),
+            "getLastProfile" => Ok(self.last_profile().unwrap_or(Value::Null)),
+            "undoLastProfile" => self.undo_last_profile(),
+            "restoreDefaults" => self.restore_defaults(),
             "deleteProfile" => {
                 let id: String = arg(args, 0)?;
                 let mut list = self.profiles.lock().unwrap();
@@ -506,18 +720,6 @@ impl Backend {
             "setNvidiaSetting" => {
                 self.set_nvidia_setting(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?)
             }
-            // Benchmarking is not ported: report "no data" rather than inventing any.
-            "listBenchmarks" => Ok(json!([])),
-
-            "importBenchmarkCsv"
-            | "runPresentMon"
-            | "runMicroBenchmark"
-            | "deleteBenchmark"
-            | "compareBenchmarks"
-            | "exportBenchmarkReport" => Err(format!(
-                "\"{method}\" (benchmarking) is not available in the Rust build yet."
-            )),
-
             _ => Err(format!("Unknown method {method}")),
         }
     }
@@ -647,11 +849,99 @@ mod tests {
         );
         assert!(b.call("listStartup", &[]).unwrap().is_array());
 
-        assert!(b
-            .call("runPresentMon", &[])
-            .unwrap_err()
-            .contains("not available in the Rust build yet"));
         assert!(b.call("nope", &[]).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn temp_backend(tag: &str) -> (Backend, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("suprabbys-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        (Backend::new(dir.clone(), "test".into()).unwrap(), dir)
+    }
+
+    #[test]
+    fn profiles_undo_in_order_and_restore_defaults_clears_the_rest() {
+        let (b, dir) = temp_backend("profiles");
+        // Whatever this PC has not set yet, one registry value each.
+        let all: Vec<String> = b
+            .engine
+            .tweaks()
+            .iter()
+            .filter(|t| matches!(&t.actions[..], [TweakAction::Registry(r)] if r.path.starts_with("HKCU")))
+            .map(|t| t.id.clone())
+            .collect();
+        let all = json!(all);
+        let free: Vec<String> = b
+            .call("detect", &[all])
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["status"] == "Not Applied")
+            .map(|s| s["id"].as_str().unwrap().to_string())
+            .collect();
+        assert!(free.len() >= 2, "needs two settings that are not set yet");
+        let status = |id: &str| {
+            b.call("detect", &[json!([id])]).unwrap()[0]["status"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let apply = |id: &str, name: &str, tweak: &str| {
+            b.call(
+                "applyProfile",
+                &[json!({ "id": id, "name": name }), json!([tweak]), json!({})],
+            )
+            .unwrap()
+        };
+        assert!(b.call("getLastProfile", &[]).unwrap().is_null());
+        apply("p1", "One", &free[0]);
+        apply("p2", "Two", &free[1]);
+        assert_eq!(b.call("getLastProfile", &[]).unwrap()["name"], "Two");
+        assert_eq!(b.call("getLastProfile", &[]).unwrap()["simulated"], true);
+
+        let undone = b.call("undoLastProfile", &[]).unwrap();
+        assert_eq!(undone["profile"]["name"], "Two");
+        assert_eq!(status(&free[0]), "Applied");
+        assert_eq!(status(&free[1]), "Not Applied");
+        assert_eq!(b.call("getLastProfile", &[]).unwrap()["name"], "One");
+
+        b.call("restoreDefaults", &[]).unwrap();
+        assert_eq!(status(&free[0]), "Not Applied");
+        assert!(b.call("getLastProfile", &[]).unwrap().is_null());
+        assert!(b.call("undoLastProfile", &[]).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn invalid_requests_are_refused() {
+        let (b, dir) = temp_backend("invalid");
+        assert!(b
+            .call("exportBenchmarks", &[json!([]), json!("csv")])
+            .is_err());
+        assert!(b
+            .call("exportBenchmarks", &[json!([]), json!("exe")])
+            .is_err());
+        let lab = json!({ "exe": "cs2.exe", "seconds": 30, "repeats": 3, "mode": "affinity", "candidateIds": ["one-thread-per-core"] });
+        assert!(
+            b.call("runLab", &[lab]).is_err(),
+            "the lab never touches a process in simulation"
+        );
+        for exe in ["..\\x.exe", "notepad", "", "lsass.exe"] {
+            let c = json!({ "exe": exe, "name": "x", "mode": "affinity", "lps": [0], "label": "x", "enabled": true, "source": "manual" });
+            assert!(b.call("saveGameConfig", &[c]).is_err(), "{exe:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_machine_wide_changes_need_the_helper() {
+        let (b, dir) = temp_backend("helper");
+        assert!(b.per_user_only(&["windows.explorer-show-file-extensions".into()]));
+        assert!(!b.per_user_only(&["services.disable-diagtrack".into()]));
+        assert!(!b.per_user_only(&["does.not-exist".into()]));
+        // Nothing to elevate for while simulating.
+        assert!(!b.needs_helper("apply", &[json!(["services.disable-diagtrack"])]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

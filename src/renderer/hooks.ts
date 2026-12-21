@@ -16,7 +16,16 @@ export function useMonitor(keep = 60, enabled = true): MonitorSample[] {
         buf.current = h.slice(-keep);
         setSamples(buf.current);
       });
-    void api().startMonitor();
+    // Nothing is sampled while the window is minimized or fully covered.
+    let on = false;
+    const sync = () => {
+      const want = !document.hidden;
+      if (want === on) return;
+      on = want;
+      void (want ? api().startMonitor() : api().stopMonitor());
+    };
+    sync();
+    document.addEventListener('visibilitychange', sync);
     const off = api().onMonitorSample((s) => {
       buf.current = [...buf.current.slice(-(keep - 1)), s];
       setSamples(buf.current);
@@ -24,7 +33,8 @@ export function useMonitor(keep = 60, enabled = true): MonitorSample[] {
     return () => {
       alive = false;
       off();
-      void api().stopMonitor();
+      document.removeEventListener('visibilitychange', sync);
+      if (on) void api().stopMonitor();
     };
   }, [keep, enabled]);
   return samples;

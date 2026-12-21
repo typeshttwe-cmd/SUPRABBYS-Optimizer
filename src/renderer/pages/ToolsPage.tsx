@@ -10,7 +10,6 @@ const TOOLS: Record<Exclude<ToolId, 'services'>, LazyExoticComponent<ComponentTy
   registry: lazy(() => import('./RegistryPage')),
   bcd: lazy(() => import('./BcdPage')),
   diagnostics: lazy(() => import('./DiagnosticsPage')),
-  benchmark: lazy(() => import('./BenchmarkPage')),
 };
 
 /** System tools. The tool pages render their own header; this adds the tool rail. */

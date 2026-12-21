@@ -12,7 +12,7 @@ import { run } from './executors/windows';
 
 export interface MonitorSample {
   at: number;
-  cpu: { usage: number | null; clockMHz: number | null; tempC: number | null };
+  cpu: { usage: number | null; clockMHz: number | null; tempC: number | null; /** Per logical processor. */ cores?: { usage: number; clockMHz: number | null }[] };
   gpu: {
     usage: number | null;
     tempC: number | null;

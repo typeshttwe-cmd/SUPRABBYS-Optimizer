@@ -1,13 +1,12 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { ArrowUpRight, CircleAlert, Cpu, Gamepad2, History, Layers, Lightbulb, MemoryStick, MonitorSmartphone, RefreshCw, RotateCcw, Search, Undo2 } from 'lucide-react';
-import type { Category } from '../../engine/types';
 import { useAsync, useMonitor } from '../hooks';
 import { api } from '../bridge';
 import { useStore } from '../store';
-import { byCategoryCount, statusSummary } from '../selectors';
+import { byAreaCount, statusSummary } from '../selectors';
 import { TWEAK_MAP } from '../tweak-data';
-import { locationOfCategory } from '../nav';
-import { sectionLabel } from '../search';
+import { areaById, locationOfArea, type AreaId } from '../nav';
+import { useLastProfile, refreshLastProfile } from '../profile-actions';
 import { LineChart } from '../components/charts';
 import { dtf, fmt, nf, PageHead } from '../components/ui';
 
@@ -19,24 +18,23 @@ export default function Dashboard() {
   const last = samples.at(-1);
   const hw = useStore((s) => s.hardware);
   const states = useStore((s) => s.states);
-  const settings = useStore((s) => s.settings);
   const detecting = useStore((s) => s.detecting);
   const navigate = useStore((s) => s.navigate);
   const setPalette = useStore((s) => s.setPalette);
   const refreshStates = useStore((s) => s.refreshStates);
   const recs = useAsync(() => api().getRecommendations(), [hw]);
   const history = useAsync(() => api().getHistory(), [states]);
-  const profiles = useAsync(() => api().listProfiles(), []);
+  const active = useLastProfile((s) => s.run);
   const summary = useMemo(() => statusSummary(states), [states]);
-  const perCat = useMemo(() => byCategoryCount(states), [states]);
+  const perCat = useMemo(() => byAreaCount(states), [states]);
   const gpu = hw?.gpus[0];
-  const active = profiles.data?.find((p) => p.id === settings?.activeProfileId);
+  useEffect(() => void refreshLastProfile(), [states]);
   const scanned = Object.keys(states).length;
 
   return (
     <>
       <PageHead
-        title="Dashboard"
+        title="Overview"
         description={hw ? `${hw.os.caption} ${hw.os.displayVersion} · build ${hw.os.build}${hw.os.ubr ? `.${hw.os.ubr}` : ''}` : 'Detecting system…'}
         actions={
           <button className="btn" onClick={() => void refreshStates()} disabled={detecting}>
@@ -46,7 +44,7 @@ export default function Dashboard() {
       />
 
       <div className="tiles">
-        <Tile icon={<Cpu size={14} aria-hidden="true" />} label="CPU" title={hw?.cpu.name} value={fmt(last?.cpu.usage)} unit="%" sub={hw ? `${hw.cpu.cores} cores · ${hw.cpu.threads} threads${last?.cpu.clockMHz ? ` · ${nf.format(last.cpu.clockMHz)} MHz` : ''}` : '…'} onClick={() => navigate('cpuram')} series={samples.map((s) => s.cpu.usage)} color="var(--accent)" />
+        <Tile icon={<Cpu size={14} aria-hidden="true" />} label="CPU" title={hw?.cpu.name.replace(/ \d+-Core Processor/, '')} value={fmt(last?.cpu.usage)} unit="%" sub={hw ? `${hw.cpu.cores} cores · ${hw.cpu.threads} threads${last?.cpu.clockMHz ? ` · ${nf.format(last.cpu.clockMHz)} MHz` : ''}` : '…'} onClick={() => navigate('cpu')} series={samples.map((s) => s.cpu.usage)} color="var(--accent)" />
         <Tile
           icon={<MonitorSmartphone size={14} aria-hidden="true" />}
           label="GPU"
@@ -65,26 +63,26 @@ export default function Dashboard() {
           value={last?.ram ? nf.format(last.ram.usedMB / 1024) : '—'}
           unit={last?.ram ? ` / ${nf.format(last.ram.totalMB / 1024)} GB` : ''}
           sub={last?.ram ? `${fmt(last.ram.usage)}% in use` : '…'}
-          onClick={() => navigate('cpuram', 'ram')}
+          onClick={() => navigate('cpu')}
           series={samples.map((s) => s.ram?.usage ?? null)}
           color="var(--sim)"
         />
         <button className="card tile" onClick={() => navigate('profiles')}>
           <div className="tile-head">
-            <Gamepad2 size={14} aria-hidden="true" /> Gaming profile
+            <Gamepad2 size={14} aria-hidden="true" /> Last profile
           </div>
           <div className="tile-value">{active ? active.name : 'None'}</div>
-          <div className="tile-sub">{active ? `${active.tweakIds.length} settings · applied with SUPRABBYS` : 'No profile applied yet'}</div>
+          <div className="tile-sub">{active ? `${active.count} settings changed` : 'No profile applied yet'}</div>
           <div className="tile-foot">
             <span className="num">
-              <b>{summary.applied}</b> of {scanned || '…'} tweaks applied
+              <b>{summary.applied}</b> of {scanned || '…'} optimizations applied
             </span>
             <span className="faint">{summary.unsupported} unsupported here</span>
           </div>
         </button>
       </div>
 
-      <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', marginTop: 12 }}>
+      <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', marginTop: 14 }}>
         <div className="grid" style={{ alignContent: 'start' }}>
           <section className="card" aria-labelledby="load-head">
             <div className="card-head">
@@ -127,13 +125,13 @@ export default function Dashboard() {
               </span>
             </div>
             <div className="cat-grid">
-              {(Object.keys(perCat) as Category[]).map((c) => {
-                const v = perCat[c];
+              {(Object.keys(perCat) as AreaId[]).map((c) => {
+                const v = perCat[c]!;
                 const pct = v.total ? (v.applied / v.total) * 100 : 0;
-                const loc = locationOfCategory(c);
+                const loc = locationOfArea(c);
                 return (
-                  <button key={c} className="cat-row" onClick={() => navigate(loc.route, loc.sub ?? null)} aria-label={`${sectionLabel(c)}: ${v.applied} of ${v.total} applied`}>
-                    <span className="small truncate">{sectionLabel(c)}</span>
+                  <button key={c} className="cat-row" onClick={() => navigate(loc.route, loc.sub)} aria-label={`${areaById(c).label}: ${v.applied} of ${v.total} applied`}>
+                    <span className="small truncate">{areaById(c).label}</span>
                     <span className="meter">
                       <span style={{ width: `${pct}%` }} />
                     </span>
@@ -157,13 +155,13 @@ export default function Dashboard() {
                 <Search size={15} aria-hidden="true" /> Search everything <span className="kbd">Ctrl K</span>
               </button>
               <button className="quick-item" onClick={() => navigate('profiles')}>
-                <Gamepad2 size={15} aria-hidden="true" /> Gaming profiles <ArrowUpRight size={13} aria-hidden="true" />
+                <Gamepad2 size={15} aria-hidden="true" /> Profiles <ArrowUpRight size={13} aria-hidden="true" />
               </button>
               <button className="quick-item" onClick={() => navigate('gpu')}>
                 <MonitorSmartphone size={15} aria-hidden="true" /> GPU &amp; driver settings <ArrowUpRight size={13} aria-hidden="true" />
               </button>
-              <button className="quick-item" onClick={() => navigate('tweaks')}>
-                <Layers size={15} aria-hidden="true" /> Windows tweaks <ArrowUpRight size={13} aria-hidden="true" />
+              <button className="quick-item" onClick={() => navigate('optimizer')}>
+                <Layers size={15} aria-hidden="true" /> All optimizations <ArrowUpRight size={13} aria-hidden="true" />
               </button>
               <button className="quick-item" onClick={() => navigate('tools', 'history')}>
                 <Undo2 size={15} aria-hidden="true" /> Undo changes (History) <ArrowUpRight size={13} aria-hidden="true" />

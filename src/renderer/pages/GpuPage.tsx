@@ -125,7 +125,7 @@ export default function GpuPage() {
       {isNvidia ? <NvidiaSettings details={d} loading={details.loading} error={details.error} reload={details.reload} /> : gpu ? <VendorNote vendor={gpu.vendor} /> : null}
 
       <h2 className="section-title">GPU tweaks</h2>
-      <CategoryPage category="gpu" />
+      <CategoryPage area="gpu" />
     </>
   );
 }
@@ -186,7 +186,7 @@ function NvidiaSettings({ details, loading, error, reload }: { details: GpuDetai
               Writes this value to {scope} of the NVIDIA driver through NVAPI. The previous value is snapshotted first and can be restored from History.
             </p>
             <p className="small muted">{s.help}</p>
-            {!status?.isAdmin ? <div className="banner danger" style={{ margin: 0 }}>Not running as administrator — the NVIDIA driver will refuse the change.</div> : null}
+            {status?.mode === 'live' && !status.elevated ? <div className="banner info" style={{ margin: 0 }}>Windows asks for administrator permission, because the NVIDIA driver requires it.</div> : null}
           </>
         ),
       });

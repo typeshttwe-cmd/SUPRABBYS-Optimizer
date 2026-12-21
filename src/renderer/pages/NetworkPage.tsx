@@ -66,7 +66,7 @@ export default function NetworkPage() {
       {adapters.some((a) => a.wireless && a.status === 'Up') && !adapters.some((a) => !a.wireless && a.status === 'Up') ? (
         <div className="banner info">You are connected over Wi-Fi. A wired connection reduces jitter more than any setting below.</div>
       ) : null}
-      <CategoryPage category="network" />
+      <CategoryPage area="network" />
     </>
   );
 }

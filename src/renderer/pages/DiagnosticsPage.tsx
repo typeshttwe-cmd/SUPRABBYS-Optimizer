@@ -45,7 +45,7 @@ export default function DiagnosticsPage() {
 
   const checks: Array<{ ok: boolean | 'warn'; label: string; detail: string }> = hw
     ? [
-        { ok: status?.isAdmin ?? false, label: 'Administrator rights', detail: status?.isAdmin ? 'Elevated' : 'Machine-wide tweaks need elevation' },
+        { ok: true, label: 'Administrator rights', detail: status?.elevated ? 'Granted for this session' : 'Requested when a change needs them' },
         { ok: hw.os.build >= 22000 ? true : 'warn', label: 'Windows version', detail: `Build ${hw.os.build}${hw.os.build >= 22000 ? ' (Windows 11)' : ' (Windows 10 — some tweaks unavailable)'}` },
         { ok: hw.memory.modules.length >= 2 ? true : 'warn', label: 'Memory channels', detail: hw.memory.channelsGuess },
         { ok: hw.disks.find((d) => d.isSystem)?.mediaType === 'HDD' ? 'warn' : true, label: 'System drive', detail: `${hw.disks.find((d) => d.isSystem)?.mediaType ?? 'Unknown'} on ${hw.disks.find((d) => d.isSystem)?.busType ?? '?'}` },

@@ -10,8 +10,7 @@ import {
   MonitorSmartphone,
   RotateCw,
   Search,
-  Settings,
-  ShieldAlert,
+  Keyboard,
   SlidersHorizontal,
   Stethoscope,
   Wrench,
@@ -25,7 +24,9 @@ import type { Profile } from '../../backend/api';
 import { NAV, navById } from '../nav';
 import { useStore } from '../store';
 import { TWEAKS, TWEAK_MAP } from '../tweak-data';
-import { byCategoryCount } from '../selectors';
+import { statusSummary } from '../selectors';
+import { useShortcutHelp } from '../shortcuts';
+import { Lens } from './Lens';
 import { buildIndex, loadRecent, prepare, pushRecent, search, type EntryKind, type SearchEntry } from '../search';
 import { useMonitor } from '../hooks';
 import { api } from '../bridge';
@@ -80,35 +81,24 @@ export function Titlebar() {
   const live = status?.mode === 'live';
   return (
     <header className="titlebar" data-tauri-drag-region>
-      <div className="brand" translate="no" data-tauri-drag-region>
-        <span className="brand-mark" aria-hidden="true">
-          S
-        </span>
-        SUPRABBYS
-      </div>
       <button className="spot-trigger" onClick={() => setPalette(true)} aria-label="Search everything (Ctrl+K)" aria-keyshortcuts="Control+K">
         <Search size={14} aria-hidden="true" />
-        <span>Search tweaks, GPU settings, tools…</span>
+        <span>Search optimizations, settings, tools…</span>
         <span className="kbd">Ctrl K</span>
       </button>
       <div className="titlebar-right" data-tauri-drag-region>
         <LiveStatus />
         {status?.pendingRestart ? (
-          <span className="badge warn" title="Some applied changes need a restart to take full effect">
+          <span className="badge warn" title="Some applied changes take effect after a restart">
             <RotateCw size={11} aria-hidden="true" /> Restart pending
-          </span>
-        ) : null}
-        {status && !status.isAdmin && !status.preview ? (
-          <span className="badge danger" title="Run SUPRABBYS as administrator to apply machine-wide changes">
-            <ShieldAlert size={11} aria-hidden="true" /> Not elevated
           </span>
         ) : null}
         <button className={`mode-pill ${live ? 'live' : 'sim'}`} onClick={() => navigate('settings')} title="Execution mode — change in Settings">
           {live ? <Zap size={12} aria-hidden="true" /> : <FlaskConical size={12} aria-hidden="true" />}
           {status?.preview ? 'Preview' : live ? 'Live' : 'Simulation'}
         </button>
-        <button className="btn ghost icon" aria-label="Settings" title="Settings" onClick={() => navigate('settings')}>
-          <Settings size={15} aria-hidden="true" />
+        <button className="btn ghost icon" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={() => useShortcutHelp.setState({ open: true })}>
+          <Keyboard size={16} aria-hidden="true" />
         </button>
         {isTauri() ? <WindowControls /> : null}
       </div>
@@ -120,28 +110,27 @@ export function Sidebar() {
   const route = useStore((s) => s.route);
   const navigate = useStore((s) => s.navigate);
   const states = useStore((s) => s.states);
-  const detecting = useStore((s) => s.detecting);
-  const counts = useMemo(() => byCategoryCount(states), [states]);
-  const sectionCount = (cats: string[]) => cats.reduce((a, c) => ({ applied: a.applied + (counts[c as keyof typeof counts]?.applied ?? 0), total: a.total + (counts[c as keyof typeof counts]?.total ?? 0) }), { applied: 0, total: 0 });
-  const COUNTS: Partial<Record<string, string[]>> = {
-    tweaks: ['gaming', 'latency', 'windows', 'services', 'debloat', 'power', 'storage', 'usb', 'boot', 'advanced'],
-    gpu: ['gpu'],
-    cpuram: ['cpu', 'ram'],
-    network: ['network'],
-  };
-
+  const applied = useMemo(() => statusSummary(states).applied, [states]);
+  const active = NAV.findIndex((n) => n.id === route);
   return (
-    <nav className="sidebar" aria-label="Sections">
+    <nav className="sidebar glass" aria-label="Sections">
+      <div className="brand" translate="no" data-tauri-drag-region>
+        <span className="brand-mark" aria-hidden="true">
+          S
+        </span>
+        <span className="brand-name">SUPRABBYS</span>
+      </div>
       <div className="nav">
+        <div className="nav-pill" style={{ transform: `translateY(${active * 38}px)` }} />
         {NAV.map((item) => {
           const Icon = item.icon;
-          const cats = COUNTS[item.id];
-          const c = cats ? sectionCount(cats) : null;
           return (
             <a
               key={item.id}
               href={`#/${item.id}`}
               className="nav-item"
+              title={item.label}
+              aria-label={item.label}
               aria-current={route === item.id ? 'page' : undefined}
               onClick={(e) => {
                 if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
@@ -149,33 +138,32 @@ export function Sidebar() {
                 navigate(item.id);
               }}
             >
-              <Icon size={16} aria-hidden="true" />
+              <Icon size={17} aria-hidden="true" />
               <span className="truncate">{item.label}</span>
-              {c && c.total ? (
-                <span className="nav-count" title={`${c.applied} of ${c.total} applied`}>
-                  {c.applied}/{c.total}
+              {item.id === 'optimizer' && applied ? (
+                <span className="nav-count" title={`${applied} optimizations applied`}>
+                  {applied}
                 </span>
               ) : null}
             </a>
           );
         })}
       </div>
-      <SidebarFoot detecting={detecting} />
+      <SidebarFoot />
     </nav>
   );
 }
 
-function SidebarFoot({ detecting }: { detecting: boolean }) {
-  const status = useStore((s) => s.status);
+function SidebarFoot() {
+  const version = useStore((s) => s.status?.version);
+  const detecting = useStore((s) => s.detecting);
   const hw = useStore((s) => s.hardware);
   return (
     <div className="sidebar-foot small">
       <div className="truncate muted" title={hw?.os.caption}>
         {hw ? `${hw.os.caption.replace('Microsoft ', '')} · ${hw.os.displayVersion || hw.os.build}` : 'Detecting system…'}
       </div>
-      <div className="faint">
-        {detecting ? 'Scanning tweaks…' : `v${status?.version ?? '—'} · ${TWEAKS.length} tweaks`}
-      </div>
+      <div className="faint">{detecting ? 'Scanning…' : `Version ${version ?? '—'}`}</div>
     </div>
   );
 }
@@ -188,7 +176,7 @@ const KIND_ICON: Record<EntryKind, LucideIcon> = {
   diagnostic: Stethoscope,
   profile: Gamepad2,
 };
-const KIND_LABEL: Record<EntryKind, string> = { page: 'Page', tool: 'Tool', tweak: 'Tweak', 'gpu-setting': 'GPU setting', diagnostic: 'Diagnostic', profile: 'Profile' };
+const KIND_LABEL: Record<EntryKind, string> = { page: 'Page', tool: 'Tool', tweak: 'Optimization', 'gpu-setting': 'GPU setting', diagnostic: 'Diagnostic', profile: 'Profile' };
 
 export function CommandPalette() {
   const open = useStore((s) => s.paletteOpen);
@@ -203,17 +191,7 @@ export function CommandPalette() {
   const [recent, setRecent] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setPalette(!useStore.getState().paletteOpen);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [setPalette]);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -266,7 +244,8 @@ export function CommandPalette() {
   let i = -1;
   return (
     <div className="spot-overlay" onMouseDown={(e) => e.target === e.currentTarget && setPalette(false)}>
-      <div className="spotlight" role="dialog" aria-modal="true" aria-label="Search">
+      <div className="spotlight" role="dialog" aria-modal="true" aria-label="Search" ref={panelRef}>
+        <Lens target={panelRef} />
         <div className="spot-input">
           <Search size={17} aria-hidden="true" />
           <input
@@ -276,7 +255,7 @@ export function CommandPalette() {
             name="spotlight"
             autoComplete="off"
             spellCheck={false}
-            placeholder="Search tweaks, GPU settings, profiles, tools…"
+            placeholder="Search optimizations, settings, profiles, tools…"
             aria-label="Search"
             role="combobox"
             aria-expanded="true"

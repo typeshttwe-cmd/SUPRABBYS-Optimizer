@@ -3,6 +3,7 @@
  * high-risk and irreversible items, restart requirements, and whether the
  * changes are real (live) or simulated. Nothing irreversible runs silently.
  */
+import { describeAction } from '../engine/actions';
 import { findConflicts } from '../engine/conflicts';
 import type { TweakDefinition } from '../engine/types';
 import type { BatchResult } from '../backend/api';
@@ -10,13 +11,13 @@ import { TWEAK_MAP } from './tweak-data';
 import { confirmDialog } from './components/confirm';
 import { useStore } from './store';
 
-export async function requestApply(ids: string[]): Promise<BatchResult | null> {
+export async function requestApply(ids: string[], profile?: { id: string; name: string }): Promise<BatchResult | null> {
   const { settings, status, states, applyTweaks } = useStore.getState();
   const live = settings?.mode === 'live';
   const defs = ids.map((id) => TWEAK_MAP.get(id)).filter((t): t is TweakDefinition => !!t);
   const todo = defs.filter((t) => states[t.id]?.status !== 'Applied' && states[t.id]?.status !== 'Unsupported');
   if (!todo.length) {
-    useStore.getState().toast({ kind: 'info', title: 'Nothing to apply', body: 'Every selected tweak is already applied or unsupported on this system.' });
+    useStore.getState().toast({ kind: 'info', title: 'Nothing to apply', body: 'Everything selected is already set or not supported on this PC.' });
     return null;
   }
   const conflicts = findConflicts(todo);
@@ -30,12 +31,12 @@ export async function requestApply(ids: string[]): Promise<BatchResult | null> {
 
   if (conflicts.length) {
     await confirmDialog({
-      title: 'Conflicting tweaks selected',
+      title: 'These settings contradict each other',
       confirmLabel: 'Review Selection',
       cancelLabel: 'Close',
       body: (
         <>
-          <p>These tweaks change the same setting in different ways. Deselect one of each pair:</p>
+          <p>They change the same setting in different ways. Deselect one of each pair:</p>
           <ul>
             {conflicts.map((c) => (
               <li key={`${c.a}|${c.b}`}>
@@ -52,21 +53,21 @@ export async function requestApply(ids: string[]): Promise<BatchResult | null> {
 
   if (needsDialog) {
     const ok = await confirmDialog({
-      title: live ? `Apply ${todo.length} change${todo.length === 1 ? '' : 's'} to this PC?` : `Simulate ${todo.length} change${todo.length === 1 ? '' : 's'}?`,
+      title: live ? `Apply ${profile ? `“${profile.name}”: ` : ''}${todo.length} change${todo.length === 1 ? '' : 's'} to this PC?` : `Simulate ${todo.length} change${todo.length === 1 ? '' : 's'}?`,
       confirmLabel: live ? (irreversible.length ? 'Apply, Including Irreversible' : 'Apply Changes') : 'Run Simulation',
       tone: high.length || irreversible.length || antiCheat.length ? 'danger' : 'primary',
-      wide: todo.length > 6,
+      wide: true,
       body: (
         <>
           {live ? (
             <div className="banner warn" style={{ margin: 0 }}>
-              Live mode — these changes will be written to Windows. Previous values are snapshotted first and can be restored from History.
-              {settings?.createRestorePoint && todo.length > 1 ? ' A System Restore point will be requested first.' : ''}
+              These changes are written to Windows. The current values are saved first, so you can undo them at any time.
+              {settings?.createRestorePoint && todo.length > 1 ? ' Windows is also asked for a restore point.' : ''}
             </div>
           ) : (
-            <div className="banner sim" style={{ margin: 0 }}>Simulation mode — nothing will be written to Windows. Results are shown as “Simulated”.</div>
+            <div className="banner sim" style={{ margin: 0 }}>Simulation mode: nothing is written to Windows.</div>
           )}
-          {live && !status?.isAdmin ? <div className="banner danger" style={{ margin: 0 }}>SUPRABBYS is not running as administrator. Machine-wide changes (HKLM, services, BCD, power) will fail.</div> : null}
+          {live && !status?.elevated ? <div className="banner info" style={{ margin: 0 }}>Windows asks once for administrator permission if one of these changes needs it.</div> : null}
           {antiCheat.length ? (
             <div className="banner danger" style={{ margin: 0, display: 'block' }}>
               <strong>Anti-cheat and platform security ({antiCheat.length})</strong>
@@ -87,7 +88,7 @@ export async function requestApply(ids: string[]): Promise<BatchResult | null> {
               <ul className="small">
                 {irreversible.map((t) => (
                   <li key={t.id}>
-                    {t.name} — {t.warning}
+                    {t.name}: {t.warning}
                   </li>
                 ))}
               </ul>
@@ -100,23 +101,28 @@ export async function requestApply(ids: string[]): Promise<BatchResult | null> {
                 {high.map((t) => (
                   <li key={t.id}>
                     {t.name}
-                    {t.warning ? ` — ${t.warning}` : ''}
+                    {t.warning ? `: ${t.warning}` : ''}
                   </li>
                 ))}
               </ul>
             </div>
           ) : null}
-          {laptop.length ? <div className="small">⚠ {laptop.length} tweak(s) reduce battery life and raise temperatures on this laptop.</div> : null}
-          {restart.length ? <div className="small muted">{restart.length} change(s) take full effect after a restart.</div> : null}
-          {todo.length <= 12 ? (
-            <ul className="small muted" style={{ margin: 0 }}>
-              {todo.map((t) => (
-                <li key={t.id}>{t.name}</li>
-              ))}
-            </ul>
-          ) : (
-            <div className="small muted">{todo.length} tweaks selected.</div>
-          )}
+          {laptop.length ? <div className="small">{laptop.length} of these reduce battery life and raise temperatures on this laptop.</div> : null}
+          {restart.length ? <div className="small muted">{restart.length} of these take full effect after a restart.</div> : null}
+          <div className="changes" aria-label="Exact changes" role="list" tabIndex={0}>
+            {todo.map((t) => (
+              <div key={t.id} role="listitem">
+                {t.name}
+                {(states[t.id]?.actions ?? []).map((a, i) =>
+                  a.supported && !a.matches ? (
+                    <div className="mono" key={i}>
+                      {t.actions[i] ? describeAction(t.actions[i]) : null}: {a.current} → {a.target}
+                    </div>
+                  ) : null,
+                )}
+              </div>
+            ))}
+          </div>
         </>
       ),
     });
@@ -124,7 +130,7 @@ export async function requestApply(ids: string[]): Promise<BatchResult | null> {
   }
   return applyTweaks(
     todo.map((t) => t.id),
-    { confirmIrreversible: irreversible.length > 0 },
+    { confirmIrreversible: irreversible.length > 0, profile },
   );
 }
 
@@ -135,7 +141,7 @@ export async function requestRevert(id: string) {
     const ok = await confirmDialog({
       title: `Revert “${t?.name ?? id}”?`,
       confirmLabel: 'Revert',
-      body: <p>The values recorded before this tweak was applied will be restored. If no snapshot exists, Windows defaults are restored instead.</p>,
+      body: <p>The values saved before it was applied are restored. If none were saved, the Windows defaults are used.</p>,
     });
     if (!ok) return;
   }

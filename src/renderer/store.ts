@@ -3,7 +3,7 @@ import type { AppStatus, BatchResult, Settings } from '../backend/api';
 import type { HardwareInfo } from '../engine/hardware';
 import type { TweakState } from '../engine/types';
 import { api } from './bridge';
-import { parseHash, type RouteId } from './nav';
+import { areaOf, locationOfArea, parseHash, type RouteId } from './nav';
 import { TWEAKS } from './tweak-data';
 
 export interface Toast {
@@ -39,7 +39,7 @@ interface State {
   setPalette(open: boolean): void;
   updateSettings(patch: Partial<Settings>): Promise<void>;
   /** Apply tweaks and summarize the outcome as a toast. Confirmation dialogs happen in the UI before calling this. */
-  applyTweaks(ids: string[], opts?: { confirmIrreversible?: boolean }): Promise<BatchResult | null>;
+  applyTweaks(ids: string[], opts?: { confirmIrreversible?: boolean; profile?: { id: string; name: string } }): Promise<BatchResult | null>;
   revertTweak(id: string): Promise<void>;
 }
 
@@ -103,7 +103,7 @@ export const useStore = create<State>((set, get) => ({
     set({ detecting: true });
     try {
       const route = get().route;
-      const all = [...TWEAKS].sort((a, b) => Number(b.category === route) - Number(a.category === route)).map((t) => t.id);
+      const all = [...TWEAKS].sort((a, b) => Number(locationOfArea(areaOf(b)).route === route) - Number(locationOfArea(areaOf(a)).route === route)).map((t) => t.id);
       for (let i = 0; i < all.length; i += DETECT_BATCH) merge(await api().detect(all.slice(i, i + DETECT_BATCH)));
     } finally {
       set({ detecting: false });
@@ -139,11 +139,11 @@ export const useStore = create<State>((set, get) => ({
     await get().refreshStatus();
   },
 
-  async applyTweaks(ids, opts = {}) {
+  async applyTweaks(ids, { profile, ...opts } = {}) {
     if (!ids.length) return null;
     get().setBusy(ids, true);
     try {
-      const res = await api().apply(ids, opts);
+      const res = await (profile ? api().applyProfile(profile, ids, opts) : api().apply(ids, opts));
       const applied = res.results.filter((r) => r.ok && !r.skipped);
       const skipped = res.results.filter((r) => r.skipped);
       const failed = res.results.filter((r) => !r.ok && !r.skipped);
@@ -153,7 +153,7 @@ export const useStore = create<State>((set, get) => ({
       if (failed.length) parts.push(`${failed.length} failed`);
       get().toast({
         kind: failed.length ? 'error' : sim ? 'sim' : 'ok',
-        title: sim ? 'Simulation complete — no system changes made' : failed.length ? 'Completed with errors' : 'Changes applied & verified',
+        title: sim ? 'Simulated, no system changes made' : failed.length ? 'Completed with errors' : 'Applied and verified',
         body: [parts.join(' · '), failed[0]?.error ? `${failed[0].id}: ${failed[0].error}` : '', res.restorePoint ? res.restorePoint.message : ''].filter(Boolean).join('\n'),
       });
       await get().refreshStates(ids);

@@ -22,7 +22,7 @@ import {
   computeFrameStats,
   downsample,
   parsePresentMonCsv,
-  runToCsv,
+  runsToCsv,
   summarizeUsage,
   type BenchmarkRun,
   type MicroBenchResult,
@@ -30,7 +30,6 @@ import {
 import type { ApplyResult, Category, LogEntry, RegType, TweakAction, TweakDefinition } from '../engine/types';
 import { TWEAKS } from '../tweaks';
 import { BUILTIN_PROFILES } from '../profiles/builtin';
-import { buildBenchmarkReport } from './report';
 import {
   DEFAULT_SETTINGS,
   type AppStatus,
@@ -38,7 +37,13 @@ import {
   type ExecutionMode,
   type GpuDetails,
   type PowerPlan,
-  type PresentMonRequest,
+  type CaptureRequest,
+  type CpuBenchmark,
+  type GameInfo,
+  type LabProgress,
+  type LabResult,
+  type ProfileRun,
+  type TopologyInfo,
   type Profile,
   type RegistryListing,
   type Settings,
@@ -69,7 +74,11 @@ export interface Platform {
   /** Run PresentMon and return the CSV text. */
   runPresentMon(exePath: string, processName: string, seconds: number): Promise<string>;
   timerBenchmark(): Promise<MicroBenchResult>;
+  /** CPU layout for the lab page (demo data in the preview). */
+  topology?: TopologyInfo;
 }
+
+const DESKTOP_ONLY = 'This needs the SUPRABBYS desktop app.';
 
 const STARTUP_ROOTS: Array<{ run: string; approved: string; location: StartupItem['location'] }> = [
   {
@@ -195,6 +204,7 @@ export class Backend implements SuprabbysApi {
       mode: this.settings.mode,
       preview: this.platform.preview,
       isAdmin: hw?.system.isAdmin ?? false,
+      elevated: hw?.system.isAdmin ?? false,
       version: this.platform.version,
       profile: this.engine.getProfile(),
       pendingRestart: this.pendingRestart,
@@ -473,6 +483,10 @@ export class Backend implements SuprabbysApi {
     );
   }
 
+  elevate() {
+    return this.getStatus();
+  }
+
   async createRestorePoint(description: string) {
     await this.ready;
     if (this.settings.mode !== 'live' || this.platform.preview) return { ok: false, message: 'Skipped — simulation mode makes no system changes.' };
@@ -486,7 +500,81 @@ export class Backend implements SuprabbysApi {
     return { ok: false, message: `Restore point failed: ${out.replace(/^ERR:/, '') || r.stderr.trim()} — is System Protection enabled for the system drive?` };
   }
 
+  // ─────────── CPU lab (native build only) ───────────
+  async getTopology() {
+    if (!this.platform.topology) throw new Error(DESKTOP_ONLY);
+    return this.platform.topology;
+  }
+  async listGames(): Promise<GameInfo[]> {
+    return [];
+  }
+  async saveGameConfig(): Promise<GameInfo[]> {
+    throw new Error(DESKTOP_ONLY);
+  }
+  async deleteGameConfig(): Promise<GameInfo[]> {
+    throw new Error(DESKTOP_ONLY);
+  }
+  async restoreAffinity(): Promise<GameInfo[]> {
+    return [];
+  }
+  async runLab(): Promise<LabResult> {
+    throw new Error(DESKTOP_ONLY);
+  }
+  async listLabs(): Promise<LabResult[]> {
+    return [];
+  }
+  async deleteLab() {}
+  onLab(_cb: (p: LabProgress) => void) {
+    return () => undefined;
+  }
+  async runCpuBenchmark(): Promise<CpuBenchmark> {
+    throw new Error(DESKTOP_ONLY);
+  }
+  async listCpuBenchmarks(): Promise<CpuBenchmark[]> {
+    return [];
+  }
+  async cancelCapture() {}
+
   // ─────────── profiles ───────────
+  private profileRuns() {
+    return this.platform.readJson<ProfileRun[]>('profile-runs.json', []);
+  }
+
+  async applyProfile(p: { id: string; name: string }, ids: string[], opts: { confirmIrreversible?: boolean } = {}) {
+    const res = await this.apply(ids, opts);
+    const count = res.results.filter((r) => r.ok && !r.skipped).length;
+    if (count) {
+      const run: ProfileRun = { batchId: res.batchId, profileId: p.id, name: p.name, at: new Date().toISOString(), count, simulated: this.settings.mode !== 'live', undone: false };
+      await this.platform.writeJson('profile-runs.json', [...(await this.profileRuns()), run].slice(-100));
+    }
+    return res;
+  }
+
+  async getLastProfile() {
+    await this.ready;
+    const simulated = this.settings.mode !== 'live';
+    return (await this.profileRuns()).reverse().find((r) => !r.undone && r.simulated === simulated) ?? null;
+  }
+
+  async undoLastProfile() {
+    const profile = await this.getLastProfile();
+    if (!profile) throw new Error('There is no profile to undo.');
+    const results = await this.revertBatch(profile.batchId);
+    if (results.every((r) => r.ok)) await this.markUndone((r) => r.batchId === profile.batchId);
+    return { profile, results };
+  }
+
+  private async markUndone(which: (r: ProfileRun) => boolean) {
+    await this.platform.writeJson('profile-runs.json', (await this.profileRuns()).map((r) => (which(r) ? { ...r, undone: true } : r)));
+  }
+
+  async restoreDefaults() {
+    const results = await this.revertAll();
+    const simulated = this.settings.mode !== 'live';
+    await this.markUndone((r) => r.simulated === simulated);
+    return results;
+  }
+
   async listProfiles() {
     await this.ready;
     return [...BUILTIN_PROFILES, ...this.profiles];
@@ -565,9 +653,9 @@ export class Backend implements SuprabbysApi {
     });
   }
 
-  async runPresentMon(req: PresentMonRequest) {
+  async runCapture(req: CaptureRequest) {
     await this.ready;
-    if (!this.settings.presentMonPath) throw new Error('Set the PresentMon executable path in Settings → Benchmarking first.');
+    if (!this.settings.presentMonPath) throw new Error(DESKTOP_ONLY);
     if (!/^[\w .()+-]+\.exe$/i.test(req.processName)) throw new Error('Enter the game process name, e.g. game.exe');
     const seconds = Math.min(600, Math.max(5, Math.round(req.seconds)));
     const wasRunning = this.platform.monitor.history.length > 0;
@@ -621,14 +709,13 @@ export class Backend implements SuprabbysApi {
     return compareRuns(pick(baselineIds), pick(candidateIds));
   }
 
-  async exportBenchmarkReport(ids: string[]) {
+  async exportBenchmarks(ids: string[], format: 'csv' | 'json' | 'html', report = '') {
     await this.ready;
-    const runs = this.benchmarks.filter((b) => ids.includes(b.id));
-    if (!runs.length) throw new Error('Select at least one run');
-    if (runs.length === 1) return this.platform.saveTextFile(`${safeId(runs[0]!.name)}.csv`, runToCsv(runs[0]!), ['csv']);
-    const groups = [...new Set(runs.map((r) => r.group))];
-    const comparison = groups.length >= 2 ? compareRuns(runs.filter((r) => r.group === groups[0]), runs.filter((r) => r.group === groups[1])) : null;
-    return this.platform.saveTextFile('suprabbys-benchmark-report.html', buildBenchmarkReport(runs, comparison, groups), ['html']);
+    const runs = ids.length ? this.benchmarks.filter((b) => ids.includes(b.id)) : this.benchmarks;
+    if (!runs.length) throw new Error('There are no runs to export.');
+    const at = new Date().toISOString();
+    const text = format === 'html' ? report : format === 'csv' ? runsToCsv(runs) : JSON.stringify({ format: 'suprabbys-benchmarks', version: 1, exportedAt: at, runs }, null, 2);
+    return this.platform.saveTextFile(`suprabbys-benchmarks-${at.slice(0, 10)}.${format}`, text, [format]);
   }
 
   // ─────────── diagnostics ───────────
